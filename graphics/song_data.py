@@ -1,0 +1,98 @@
+from pathlib import Path
+
+from mido import MidiFile, tick2second
+
+
+DEFAULT_MIDI = Path("midi/wouldnt_it_be_nice2-F183-beach_boys.mid")
+
+# depends on if u run as graphics.main or main.py
+if not DEFAULT_MIDI.is_file():
+    DEFAULT_MIDI = Path("..") / DEFAULT_MIDI
+
+# midi scraper
+# eventually will take in the data from akshaya code instead of just plain midi
+# but its plain midi for now
+
+class SongData:
+    def __init__(self, filepath=DEFAULT_MIDI):
+        self.filepath = Path(filepath)
+        midi = MidiFile(self.filepath)
+
+        self.bass_track = self.find_track(midi, "bass")
+        self.drum_track = self.find_track(midi, "drums")
+        self.bass_name = midi.tracks[self.bass_track].name.strip()
+        self.drum_name = midi.tracks[self.drum_track].name.strip()
+
+        # midi events
+        events = []
+        for track_idx, track in enumerate(midi.tracks):
+            tick = 0
+            for msg in track:
+                tick += msg.time
+                events.append((tick, track_idx, msg))
+        events.sort(key=lambda event: event[0]) # sorted by tick (time)
+
+        notes = {self.bass_track: [], self.drum_track: []}
+        pending = {}
+        self.midi_events = []
+        tempo = 500000
+        last_tick = 0
+        now = 0.0
+        for tick, track_idx, msg in events:
+            now += tick2second(tick - last_tick, midi.ticks_per_beat, tempo)
+            last_tick = tick
+    
+            if msg.type in ("note_on", "note_off", "program_change", "control_change", "pitchwheel"):
+                self.midi_events.append((now, msg))
+            if msg.type == "set_tempo":
+                tempo = msg.tempo
+            elif track_idx in (self.bass_track, self.drum_track):
+                if msg.type == "note_on" and msg.velocity > 0:
+                    key = (track_idx, msg.channel, msg.note)
+                    if key not in pending:
+                        pending[key] = []
+                    pending[key].append((now, msg.velocity))
+                elif msg.type == "note_off" or (msg.type == "note_on" and msg.velocity == 0):
+                    key = (track_idx, msg.channel, msg.note)
+                    if key in pending and pending[key]:
+                        start, velocity = pending[key].pop(0)
+                        if now > start:
+                            notes[track_idx].append((start, now, msg.note, velocity, msg.channel))
+
+        # final noteoff
+        for (track_idx, channel, pitch), starts in pending.items():
+            for start, velocity in starts:
+                if now > start:
+                    notes[track_idx].append((start, now, pitch, velocity, channel))
+
+        self.duration = now
+        self.bass = sorted(notes[self.bass_track])
+        self.drums = sorted(notes[self.drum_track])
+
+    def find_track(self, midi, part):
+        name = "bass" if part == "bass" else "drum"
+        for idx, track in enumerate(midi.tracks):
+            if name in track.name.lower():
+                return idx
+        for idx, track in enumerate(midi.tracks):
+            if part == "bass" and any(
+                msg.type == "program_change" and 32 <= msg.program <= 39 for msg in track
+            ):
+                return idx
+            if part == "drums" and any(
+                msg.type == "note_on" and msg.channel == 9 and msg.velocity > 0 for msg in track
+            ):
+                return idx
+
+    def get_start_time(self, mode):
+        notes = self.bass if mode == "melody" else self.drums
+        start, end, pitch, velocity, channel = notes[0]
+        return max(0.0, start - 1.0)
+
+
+if __name__ == "__main__":
+    song = SongData()
+    print(f"{song.filepath.name}: {song.duration:.2f}s")
+    print(f"Bass: track {song.bass_track}, {len(song.bass)} notes")
+    print(f"Drums: track {song.drum_track}, {len(song.drums)} notes")
+    print(f"Full MIDI events: {len(song.midi_events)}")
