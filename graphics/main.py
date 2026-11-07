@@ -12,6 +12,8 @@ from kivy.utils import get_color_from_hex
 from kivy.uix.button import Button
 from kivy.uix.label import Label
 
+from game_logic.game_logic import GameController
+
 if __package__: # u can run it as graphics.main like graphics is a package basically
     # could be helpful if you wanna just import graphics or smth
     # and like i have on_update, on_jump, etc. similar functions in GameDisplay
@@ -93,7 +95,7 @@ class RailDisplay(InstructionGroup):
         self.shape.pos = (x1, y - height / 2)
         self.shape.size = (width, height)
         self.edge.rectangle = (x1, y - height / 2, width, height)
-        
+
         self.edge.width = max(0.75, 0.75 * scale)
 
         # full opacity only if the note is happening in the song
@@ -250,7 +252,7 @@ class MelodyDisplay(InstructionGroup):
         self.terrain = InstructionGroup()
 
         self.rails = [RailDisplay(rail, self.pitch_range) for rail in rails]
-        
+
         self.visible = set()
         self.player = RailPlayerDisplay(self.pitch_range)
         self.add(self.grid)
@@ -294,7 +296,7 @@ class PlatformDisplay(InstructionGroup):
         self.platform = platform
         self.color = Color(*RHYTHM_COLOR, 0.4)
         self.shape = Rectangle()
-        
+
         self.add(self.color)
         self.add(self.shape)
         self.edge_color = Color(*RHYTHM_COLOR, 0.8)
@@ -305,7 +307,7 @@ class PlatformDisplay(InstructionGroup):
     def on_update(self, now):
         start, end, height = self.platform
         scale = display_scale()
-        
+
         x1 = time_to_xpos(start, now)
         x2 = time_to_xpos(end, now)
         y = height_to_ypos(height)
@@ -387,7 +389,7 @@ class GameDisplay(InstructionGroup):
         self.background = Rectangle()
         self.add(self.background)
         self.mode = "melody"
-        
+
         self.scene = InstructionGroup()
         self.add(self.scene)
         self.add(Color(1, 1, 1, 0.13))
@@ -657,7 +659,7 @@ class HomeScreen(Screen):
 # running preview thing
 class GameScreen(Screen):
     def __init__(self, **kwargs):
-        
+
         super().__init__(always_update=True, **kwargs)
         self.song = Screen.globals.song
         self.clock = Clock()
@@ -667,8 +669,12 @@ class GameScreen(Screen):
         self.rails = [note[:3] for note in self.song.bass]
         self.platforms = make_preview_platforms(self.song.drums)
         self.display = GameDisplay(self.rails, self.platforms)
+
         # preview so itcan show the movement without actually requiring input
-        self.preview = PreviewController(self.song, self.platforms, self.display)
+        # self.preview = PreviewController(self.song, self.platforms, self.display)
+
+        # commented out preview autoplay to replace with game logic
+        self.game_logic = GameController(self.song, self.platforms, self.display)
 
         self.canvas.add(self.display)
         self.info = topleft_label(font_size="16sp", color=TEXT_COLOR)
@@ -699,7 +705,7 @@ class GameScreen(Screen):
         if Screen.globals.audio_enabled and self.audio_ctrl is None:
             self.audio_ctrl = AudioController(self.song)
         self.set_mode(Screen.globals.preview_mode)
-        self.seek(self.preview.get_start_time(self.display.mode))
+        self.seek(self.game_logic.get_start_time(self.display.mode))
         if Screen.globals.start is not None:
             self.seek(Screen.globals.start)
             Screen.globals.start = None
@@ -715,9 +721,9 @@ class GameScreen(Screen):
         now = self.get_time()
         Screen.globals.preview_mode = mode
         self.display.set_mode(mode)
-        
-        self.preview.reset(now)
-        self.preview.on_update(now)
+
+        self.game_logic.reset(now)
+        self.game_logic.on_update(now)
         self.display.on_update(now)
 
         # kinda confusing but it says rhythm if ur currently on melody so u can switch to it
@@ -734,7 +740,7 @@ class GameScreen(Screen):
     def seek(self, now):
         now = max(0, min(now, self.song.duration))
         self.clock.set_time(now)
-        self.preview.reset(now)
+        self.game_logic.reset(now)
         if self.audio_ctrl:
             self.audio_ctrl.set_time(now)
 
@@ -743,6 +749,10 @@ class GameScreen(Screen):
         # we can remove these cus ig its more jank than ui
         # i j started with these before ui and didn't wanna remove just in case
         kc = keycode[1]
+
+        if hasattr(self, 'game_logic'):
+            self.game_logic.on_key_down(keycode, self.get_time())
+
         if kc == "escape":
             self.switch_to("home")
         elif kc in ("1", "2"):
@@ -752,7 +762,7 @@ class GameScreen(Screen):
         elif kc == "p":
             self.clock.toggle()
         elif kc == "r":
-            self.seek(self.preview.get_start_time(self.display.mode))
+            self.seek(self.game_logic.get_start_time(self.display.mode))
             self.clock.start()
 
     def on_resize(self, win_size):
@@ -782,7 +792,16 @@ class GameScreen(Screen):
                 self.audio_ctrl.stop()
         # okay so this is just doing the preview/demo calls
         # probably relevant to lauren because u woudl replace the preview logic with game logic
-        self.preview.on_update(now)
+        # yes ma'am
+        self.game_logic.on_update(now)
+
+        if self.game_logic.game_over:
+            self.clock.stop()
+            if self.audio_ctrl:
+                self.audio_ctrl.stop()
+            self.manager.switch_to("game_over")
+            return
+
         self.display.on_update(now)
 
         mode = self.display.mode
