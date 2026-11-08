@@ -6,18 +6,11 @@ from bisect import bisect_right
 # and it just generates platforms for each beat if there wasnt a repeat drum beat in the last 0.75 seconds
 # i think will get fixed after akshaya sends the modified/procedurally generated midi LOL
 # and then it can just be one to one 
-def make_preview_platforms(drums):
+def make_preview_platforms(drums, max_height):
     platforms = []
     last_start = None
     for start, end, pitch, velocity, channel in drums:
-        if pitch in (35, 36):
-            height = 90
-        elif pitch in (41, 43, 45, 47, 48, 50):
-            height = 145
-        elif pitch in (38, 40):
-            height = 200
-        else:
-            continue
+        height = velocity / 10 * max_height
         if last_start is None or start - last_start >= 0.75:
             platforms.append((max(0, start - 0.2), start + 0.2, height))
             last_start = start

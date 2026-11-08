@@ -18,7 +18,7 @@ if __package__: # u can run it as graphics.main like graphics is a package basic
     # could be helpful if you wanna just import graphics or smth
     # and like i have on_update, on_jump, etc. similar functions in GameDisplay
     # so you can just call those in the game logic to call the corresopnding graphcis
-    from .song_data import SongData, DEFAULT_MIDI
+    from .song_data import SongData, SongAnnotatedData, DEFAULT_MIDI
     from .preview import make_preview_platforms, PreviewController
 else:
     from song_data import SongData, DEFAULT_MIDI
@@ -550,6 +550,8 @@ class Globals:
     def __init__(self, filepath, mode, audio, start):
         self.song = SongData(filepath)
 
+        self.annotated_song = SongAnnotatedData(filepath)
+
         self.preview_mode = mode
         self.audio_enabled = audio
         self.start = start
@@ -662,12 +664,13 @@ class GameScreen(Screen):
 
         super().__init__(always_update=True, **kwargs)
         self.song = Screen.globals.song
+        self.annotated_song = Screen.globals.annotated_song
         self.clock = Clock()
         self.clock.stop()
 
         # this will probably get changed after i get new format from akshaya
         self.rails = [note[:3] for note in self.song.bass]
-        self.platforms = make_preview_platforms(self.song.drums)
+        self.platforms = make_preview_platforms(self.annotated_song.drums, Window.height)
         self.display = GameDisplay(self.rails, self.platforms)
 
         # preview so itcan show the movement without actually requiring input
