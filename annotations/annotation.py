@@ -15,7 +15,6 @@ class Annotation:
     def __init__(self, filepath):
         self.file = Path(filepath)
         self.old_midi = MidiFile(self.file) # converts file to MIDI
-        print(self.old_midi)
 
 
     # maps to percentage of height
