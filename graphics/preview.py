@@ -8,12 +8,9 @@ from bisect import bisect_right
 # and then it can just be one to one 
 def make_preview_platforms(drums, max_height):
     platforms = []
-    last_start = None
     for start, end, pitch, velocity, channel in drums:
         height = velocity / 10 * max_height
-        if last_start is None or start - last_start >= 0.75:
-            platforms.append((max(0, start - 0.2), start + 0.2, height))
-            last_start = start
+        platforms.append((start, end, height))
     return platforms
 
 # obstacles eventually replace with something real

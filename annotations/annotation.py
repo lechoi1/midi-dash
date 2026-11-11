@@ -1,20 +1,31 @@
 from pathlib import Path
-from mido import MidiFile, MidiTrack, Message
+from mido import MidiFile, MidiTrack, Message, tick2second
 from imslib import linear_map
-from kivy.core.window import Window
+from collections import defaultdict
+import random
 
 MIN_PITCH = 36
 MAX_PITCH = 96
 
 MIN_HEIGHT = 0.1
 MAX_HEIGHT = 0.9
+
+
+# configurable parameters
+MIN_LENGTH_IN_TICKS = 400
+MAX_LENGTH_IN_TICKS = 1000
+MIN_DIST_SCALE = 30
+MIN_DIST = 100
+MAX_PITCH_DIFF = 7
+
 # uses different channel for each type of object
-# currently, only uses channel 1 because only platform
+# currently, only uses channel 0 because only platform
 # uses new pitch for percent of height to make platform height
 class Annotation:
     def __init__(self, filepath):
         self.file = Path(filepath)
         self.old_midi = MidiFile(self.file) # converts file to MIDI
+
 
 
     # maps to percentage of height
@@ -38,31 +49,95 @@ class Annotation:
                 return idx
         return None
 
+    def find_intervals(self, track_idx):
+        events = []
+        curr_track = self.old_midi.tracks[track_idx]
+        tick = 0
+
+        for msg in curr_track:
+            tick += msg.time
+            events.append((tick, msg))
+
+        events.sort(key=lambda event: event[0]) # sorted by tick (time)
+
+        notes = [] # keeps track of notes for this track
+        pending = {}
+        last_tick = 0
+        now = 0.0
+        for tick, msg in events:
+            now += (tick - last_tick)
+            last_tick = tick
+
+            if msg.type == "note_on" and msg.velocity > 0:
+                key = (msg.channel, msg.note)
+                if key not in pending:
+                    pending[key] = []
+                pending[key].append((now, msg.velocity))
+
+            elif msg.type == "note_off" or (msg.type == "note_on" and msg.velocity == 0):
+                key = (msg.channel, msg.note)
+                if key in pending and pending[key]:
+                    start, velocity = pending[key].pop(0)
+                    if now > start:
+                        notes.append([start, now, msg.note, velocity, msg.channel])
+
+        # final noteoff
+        for (channel, pitch), starts in pending.items():
+            for start, velocity in starts:
+                if now > start:
+                    notes.append([start, now, pitch, velocity, channel])
+        return notes # list of (start, end, pitch, velocity, channel)
+
+    # generates random length between MIN_LENGTH_IN_TICKS and MAX_LENGTH_IN_TICKS
+    def find_length(self):
+        return random.randint(MIN_LENGTH_IN_TICKS, MAX_LENGTH_IN_TICKS)
+
+
+    def merge_overlapping(self, track_idx):
+        overlapping = self.find_intervals(track_idx)
+        res = [] # returns (start, end, pitch, velocity, channel) for non-overlapping picking highest pitch for each
+        for start, end, pitch, velocity, channel in overlapping:
+            last_pitch = None if not res else res[-1][2]
+            if last_pitch is not None and abs(pitch - last_pitch) >= MAX_PITCH_DIFF:
+                print(abs(pitch - last_pitch))
+                pitch = last_pitch + MAX_PITCH_DIFF if pitch >= last_pitch else last_pitch - MAX_PITCH_DIFF
+
+            min_dist = max(MIN_DIST_SCALE * abs(pitch - last_pitch), MIN_DIST) if last_pitch is not None else MIN_DIST 
+            if not res or start >= res[-1][1] + min_dist:
+                new_end = max(end, start + self.find_length())
+                res.append([start, new_end, pitch, velocity, channel])
+            else: # overlaps
+                new_start = res[-1][1] + min_dist # new start is old end
+                new_end = max(end, new_start + self.find_length())
+                res.append([new_start, new_end, pitch, velocity, channel])
+
+
+        return res
+
+
 
     # given track_idx, uses note_on and note_off to find the corresponding platforms and returns new midi
     def annotate(self, track_idx):
-        curr_track = self.old_midi.tracks[track_idx]
+        intervals = self.merge_overlapping(track_idx)
 
         new_midi = MidiFile()
         new_track = MidiTrack()
         new_midi.tracks.append(new_track)
 
 
-        for msg in curr_track:
-            if msg.type == "note_on" and msg.velocity > 0: # is a note on
-                curr_pitch = msg.note
-                new_pos = int(self.find_y_pos(curr_pitch) * 10)
-                new_message = Message('note_on', note=curr_pitch, velocity=new_pos, time=msg.time, channel=0)
-                new_track.append(new_message)
+        # pick the highest note at any point in time
+        # first, find list of all (start, end, pitch)
+        last_time = 0
+        for start, end, pitch, velocity, channel in intervals:
+            new_pos = int(self.find_y_pos(pitch) * 10)
+            on_message = Message('note_on', note=pitch, velocity=new_pos, time=start - last_time, channel=0)
+            new_track.append(on_message)
+            off_message = Message('note_off', note=pitch, velocity=new_pos, time=end - start, channel=0)
+            new_track.append(off_message)
+            last_time = end
 
-            elif msg.type == "note_off" or (msg.type == "note_on" and msg.velocity == 0):
-                curr_pitch = msg.note
-                new_pos = int(self.find_y_pos(curr_pitch) * 10)
-                new_message = Message('note_off', note=curr_pitch, velocity=new_pos, time=msg.time, channel=0)
-                new_track.append(new_message)
 
-            else:
-                new_track.append(msg)
+
         return new_midi
 
 
