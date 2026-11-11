@@ -337,14 +337,19 @@ class JumpPlayerDisplay(CharacterDisplay):
     def __init__(self):
         super().__init__()
         self.height = 90
+        self.dist = 0
 
     def set_height(self, height):
         self.height = height
         self.draw()
 
+    def set_dist(self, dist):
+        self.dist = dist
+        self.draw()
+
     def draw(self):
         # convert bottom of player height to square center pos
-        x = Window.width * PLAYER_X_PCT
+        x = Window.width * PLAYER_X_PCT + self.dist
         y = height_to_ypos(self.height) + PLAYER_SIZE * display_scale() / 2
         self.set_position(x, y)
 
@@ -472,6 +477,9 @@ class GameDisplay(InstructionGroup):
 
     def set_player_height(self, height):
         self.views["rhythm"].player.set_height(height)
+
+    def set_player_dist(self, dist):
+        self.views["rhythm"].player.set_dist(dist)
 
     def on_update(self, now):
         self.views[self.mode].on_update(now)
@@ -839,6 +847,13 @@ class GameScreen(Screen):
             if self.audio_ctrl:
                 self.audio_ctrl.stop()
             self.manager.switch_to("game_over")
+            return
+
+        elif self.game_logic.game_win:
+            self.clock.stop()
+            if self.audio_ctrl:
+                self.audio_ctrl.stop()
+            self.manager.switch_to("win")
             return
 
         self.display.on_update(now)

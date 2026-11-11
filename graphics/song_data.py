@@ -38,7 +38,7 @@ class SongData:
         for tick, track_idx, msg in events:
             now += tick2second(tick - last_tick, midi.ticks_per_beat, tempo)
             last_tick = tick
-    
+
             if msg.type in ("note_on", "note_off", "program_change", "control_change", "pitchwheel"):
                 self.midi_events.append((now, msg))
             if msg.type == "set_tempo":
@@ -93,10 +93,12 @@ class SongAnnotatedData:
         self.filepath = filepath
         self.annotation = Annotation(filepath)
 
-        
+
         old_drum_track = self.annotation.find_index("drums")
         self.midi = self.annotation.annotate(old_drum_track) # rn, only has drums
+
         self.midi.ticks_per_beat = self.annotation.old_midi.ticks_per_beat
+
         self.drum_track = 0
         self.bass_track = 1
 
@@ -126,7 +128,7 @@ class SongAnnotatedData:
         for tick, track_idx, msg in events:
             now += tick2second(tick - last_tick, self.midi.ticks_per_beat, tempo)
             last_tick = tick
-    
+
             if msg.type in ("note_on", "note_off", "program_change", "control_change", "pitchwheel"):
                 self.midi_events.append((now, msg))
             if msg.type == "set_tempo":

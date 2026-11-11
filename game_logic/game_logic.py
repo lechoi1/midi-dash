@@ -11,20 +11,20 @@ class GameController:
         self.is_jumping = False
         self.jump_strength = 500
         self.jump_time = 0
-        self.jump_duration = 0.5
+        self.jump_target_idx = 0
 
         self.current_height = self.platforms[0][2]
         self.velocity = 0
-        self.gravity = -1500
+        self.base_gravity = -1500
+        self.current_gravity = self.base_gravity
 
         self.idx = 0
-        self.game_over = False
+        self.game_over = self.game_win = False
         self.last_update_time = None
 
     def get_start_time(self, mode):
         if mode == "rhythm" and self.platforms:
             return self.platforms[0][0] + 0.06
-
         return self.song.get_start_time(mode)
 
     def reset(self, now):
@@ -35,59 +35,85 @@ class GameController:
         self.display.set_player_height(self.current_height)
         self.display.on_land()
         self.velocity = 0
+        self.current_gravity = self.base_gravity
 
         self.idx = 0
-        self.game_over = False
+        self.game_over = self.game_win = False
         self.last_update_time = None
 
     def on_key_down(self, keycode, now):
         kc = keycode[1]
-        if kc == "spacebar":
+        if kc == "spacebar" and not self.is_jumping:
             self.is_jumping = True
-            self.velocity = self.jump_strength
             self.jump_time = now
-            self.display.on_jump(self.jump_time, self.jump_duration)
+
+            self.jump_target_idx = min(self.idx + 1, len(self.platforms) - 1)
+            current = self.platforms[self.idx]
+            next = self.platforms[self.jump_target_idx]
+
+            gap_duration = next[0] - current[1]
+            y_start = current[2]
+            y_target = next[2]
+            dy = y_target - y_start
+
+            # have to float more if the gap between is larger
+            if gap_duration > 0.3:
+                self.current_gravity = self.base_gravity * max(0.3, 0.4 / gap_duration)
+            else:
+                self.current_gravity = self.base_gravity
+
+            # kinematics :(
+            # dy = v_y * t + 0.5 * g * t^2 --> v_y = (dy - 0.5 * g * t^2) / t
+            self.velocity = (dy - 0.5 * self.current_gravity * (gap_duration ** 2)) / gap_duration
+
+            self.display.on_jump(self.jump_time, gap_duration)
 
     def apply_gravity(self, dt):
         self.current_height += self.velocity * dt
-        self.velocity += self.gravity * dt
+        self.velocity += self.current_gravity * dt
 
     def on_update(self, now):
-        if self.game_over:
+        if self.game_over or self.game_win:
             self.reset(now)
         else:
+            if now >= self.platforms[-1][1]:
+                self.game_win = True
+
             if self.last_update_time is None:
                 dt = 1/60
             else:
                 dt = now - self.last_update_time
             self.last_update_time = now
 
-            self.idx = bisect_right(self.platform_starts, now) - 1
-            start, end, target_height = self.platforms[self.idx]
+            self.idx = max(0, bisect_right(self.platform_starts, now) - 1)
+            start, end, height = self.platforms[self.idx]
 
             if self.is_jumping:
                 self.apply_gravity(dt)
 
-                if self.velocity < 0 and self.current_height <= target_height and start <= now <= end:
-                    self.current_height = target_height
+                target_s, target_e, target_h = self.platforms[self.jump_target_idx]
+
+                if now >= target_s and self.current_height <= target_h:
+                    self.current_height = target_h
                     self.is_jumping = False
                     self.velocity = 0
+                    self.current_gravity = self.base_gravity
                     self.display.on_land()
 
-                # lowkey fell off (boooooooo)
-                elif self.current_height <= 0:
+                # lowkey fell off (boooooooo). also the lower bound is -300 apparently
+                elif self.current_height <= -300 and now >= end:
                     self.game_over = True
 
             else:
                 if start <= now <= end:
-                    self.current_height = target_height
-
+                    self.current_height = height
                 else:
                     self.apply_gravity(dt)
-                    if self.current_height <= 0:
+                    if self.current_height <= -300:
                         self.game_over = True
 
             if self.display.mode == "rhythm":
                 self.display.set_player_height(self.current_height)
-            else:       # melody mode, will implement later
+                self.display.set_player_dist(0)
+            else:       # melody mode
                 pass
