@@ -16,6 +16,14 @@ def make_preview_platforms(drums, max_height):
             last_start = start
     return platforms
 
+# obstacles eventually replace with something real
+def make_preview_obstacles(platforms):
+    if len(platforms) < 2:
+        return []
+    start, end, height = platforms[1]
+    center = (start + end) / 2
+    return [(center - 0.06, center + 0.06, 60, 100, 1)]
+
 
 class PreviewController:
     # calls on jump stuff based on the song like auto plays it for you basically
@@ -84,6 +92,9 @@ class PreviewController:
         
         start, end, pitch, velocity, channel = self.song.bass[max(0, self.last_note)]
         self.display.set_player_pitch(pitch, self.last_note >= 0 and now < end)
+        if self.display.mode == "melody":
+            self.display.on_land()
+            return
 
         self.next_jump = bisect_right(self.jump_times, now)
         self.jump_idx = None

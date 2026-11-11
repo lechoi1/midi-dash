@@ -96,12 +96,20 @@ class SongAnnotatedData:
         
         old_drum_track = self.annotation.find_index("drums")
         self.midi = self.annotation.annotate(old_drum_track) # rn, only has drums
+        self.midi.ticks_per_beat = self.annotation.old_midi.ticks_per_beat
         self.drum_track = 0
         self.bass_track = 1
 
         self.drum_name = "drums"
         self.bass_name = "bass"
         events = []
+        # i think this makes it more aligned but feel free to delete
+        for track in self.annotation.old_midi.tracks:
+            tick = 0
+            for msg in track:
+                tick += msg.time
+                if msg.type == "set_tempo":
+                    events.append((tick, -1, msg))
         for track_idx, track in enumerate(self.midi.tracks):
             tick = 0
             for msg in track:

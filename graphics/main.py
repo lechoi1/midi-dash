@@ -7,7 +7,7 @@ from kivy import metrics
 from kivy.config import Config
 from kivy.core.window import Window
 from kivy.graphics.instructions import InstructionGroup
-from kivy.graphics import Color, Line, Rectangle, PushMatrix, PopMatrix, Rotate
+from kivy.graphics import Color, Line, Rectangle, Triangle, PushMatrix, PopMatrix, Rotate
 from kivy.utils import get_color_from_hex
 from kivy.uix.button import Button
 from kivy.uix.label import Label
@@ -19,10 +19,10 @@ if __package__: # u can run it as graphics.main like graphics is a package basic
     # and like i have on_update, on_jump, etc. similar functions in GameDisplay
     # so you can just call those in the game logic to call the corresopnding graphcis
     from .song_data import SongData, SongAnnotatedData, DEFAULT_MIDI
-    from .preview import make_preview_platforms, PreviewController
+    from .preview import make_preview_platforms, make_preview_obstacles, PreviewController
 else:
     from song_data import SongData, DEFAULT_MIDI
-    from preview import make_preview_platforms, PreviewController
+    from preview import make_preview_platforms, make_preview_obstacles, PreviewController
 
 
 TIME_SPAN = 4.0
@@ -348,16 +348,45 @@ class JumpPlayerDisplay(CharacterDisplay):
         y = height_to_ypos(self.height) + PLAYER_SIZE * display_scale() / 2
         self.set_position(x, y)
 
+# obstacle thing
+class SpikeDisplay(InstructionGroup):
+    def __init__(self, note, platform):
+        super().__init__()
+        self.note = note
+        self.platform = platform
+        self.shape = Triangle()
+        self.add(Color(*PLAYER_OUTLINE_COLOR))
+        self.add(self.shape)
+
+    def on_update(self, now):
+        start, end, pitch, velocity, channel = self.note
+        x1, x2 = time_to_xpos(start, now), time_to_xpos(end, now)
+        y = height_to_ypos(self.platform.platform[2])
+        # triangle
+        self.shape.points = (x1, y, x2, y, (x1 + x2) / 2, y + 28 * display_scale())
+
 
 # rhythm level display
 class RhythmDisplay(InstructionGroup):
-    def __init__(self, platforms):
+    def __init__(self, platforms, obstacle_notes=()):
         super().__init__()
         self.terrain = InstructionGroup()
         # now storing platforms instead of melody rails
         self.platforms = [PlatformDisplay(platform) for platform in platforms]
         self.visible = set()
         self.add(self.terrain)
+
+        # obstacle stuff (only for rhythm for now)
+        self.obstacles = []
+        for note in obstacle_notes:
+            if note[4] == 1:
+                center = (note[0] + note[1]) / 2
+                for platform in self.platforms:
+                    if platform.platform[0] <= center <= platform.platform[1]:
+                        spike = SpikeDisplay(note, platform)
+                        self.obstacles.append(spike)
+                        self.add(spike)
+                        break
         self.player = JumpPlayerDisplay()
         self.add(self.player)
 
@@ -375,6 +404,8 @@ class RhythmDisplay(InstructionGroup):
                 self.terrain.remove(platform)
                 self.visible.remove(platform)
 
+        for spike in self.obstacles:
+            spike.on_update(now)
         self.player.on_update(now)
 
 
@@ -383,7 +414,7 @@ class RhythmDisplay(InstructionGroup):
 # can also set things like position etc, set player height is useful for jump
 # as well as changing the duration of the spin in on_jump
 class GameDisplay(InstructionGroup):
-    def __init__(self, rails, platforms):
+    def __init__(self, rails, platforms, obstacle_notes=()):
         super().__init__()
         self.add(Color(*BG_COLOR))
         self.background = Rectangle()
@@ -396,12 +427,12 @@ class GameDisplay(InstructionGroup):
 
         self.nowbar = Line(width=1)
         self.add(self.nowbar)
-        self.set_level(rails, platforms)
+        self.set_level(rails, platforms, obstacle_notes)
 
-    def set_level(self, rails, platforms):
+    def set_level(self, rails, platforms, obstacle_notes=()):
         self.scene.clear()
         # having two diff biews makes it so u can live switch between melody or rhythm
-        self.views = {"melody": MelodyDisplay(rails), "rhythm": RhythmDisplay(platforms)}
+        self.views = {"melody": MelodyDisplay(rails), "rhythm": RhythmDisplay(platforms, obstacle_notes)}
         self.scene.add(self.views[self.mode])
         self.on_resize(Window.size)
 
@@ -471,6 +502,7 @@ class AudioController:
         self.pauser = PauseControl(self.scheduler)
         self.audio = Audio(2)
         self.audio.set_generator(self.pauser)
+        self.output_latency = self.audio.stream.get_output_latency()
         self.set_time(0)
 
     def send_message(self, msg):
@@ -533,7 +565,8 @@ class AudioController:
         self.schedule_next()
 
     def get_time(self):
-        return self.offset + self.scheduler.get_time()
+        # added this latency thing idk if it helps
+        return self.offset + max(0, self.scheduler.get_time() - self.output_latency)
 
     def on_update(self, paused):
         if paused:
@@ -668,16 +701,19 @@ class GameScreen(Screen):
         self.clock = Clock()
         self.clock.stop()
 
-        # this will probably get changed after i get new format from akshaya
+        # converts stuff to these
         self.rails = [note[:3] for note in self.song.bass]
         self.platforms = make_preview_platforms(self.annotated_song.drums, Window.height)
-        self.display = GameDisplay(self.rails, self.platforms)
+        self.obstacle_notes = make_preview_obstacles(self.platforms)
+        self.display = GameDisplay(self.rails, self.platforms, self.obstacle_notes)
 
         # preview so itcan show the movement without actually requiring input
-        # self.preview = PreviewController(self.song, self.platforms, self.display)
-
-        # commented out preview autoplay to replace with game logic
+        self.preview = PreviewController(self.song, self.platforms, self.display)
         self.game_logic = GameController(self.song, self.platforms, self.display)
+
+        # now u can choose which controller u cant to use
+        self.controllers = {"melody": self.preview, "rhythm": self.game_logic}
+        self.controller = self.controllers[self.display.mode] # u can make either mode use either controller for testing
 
         self.canvas.add(self.display)
         self.info = topleft_label(font_size="16sp", color=TEXT_COLOR)
@@ -708,7 +744,7 @@ class GameScreen(Screen):
         if Screen.globals.audio_enabled and self.audio_ctrl is None:
             self.audio_ctrl = AudioController(self.song)
         self.set_mode(Screen.globals.preview_mode)
-        self.seek(self.game_logic.get_start_time(self.display.mode))
+        self.seek(self.controller.get_start_time(self.display.mode))
         if Screen.globals.start is not None:
             self.seek(Screen.globals.start)
             Screen.globals.start = None
@@ -725,8 +761,8 @@ class GameScreen(Screen):
         Screen.globals.preview_mode = mode
         self.display.set_mode(mode)
 
-        self.game_logic.reset(now)
-        self.game_logic.on_update(now)
+        self.controller = self.controllers[mode]
+        self.controller.reset(now)
         self.display.on_update(now)
 
         # kinda confusing but it says rhythm if ur currently on melody so u can switch to it
@@ -743,7 +779,7 @@ class GameScreen(Screen):
     def seek(self, now):
         now = max(0, min(now, self.song.duration))
         self.clock.set_time(now)
-        self.game_logic.reset(now)
+        self.controller.reset(now)
         if self.audio_ctrl:
             self.audio_ctrl.set_time(now)
 
@@ -752,9 +788,6 @@ class GameScreen(Screen):
         # we can remove these cus ig its more jank than ui
         # i j started with these before ui and didn't wanna remove just in case
         kc = keycode[1]
-
-        if hasattr(self, 'game_logic'):
-            self.game_logic.on_key_down(keycode, self.get_time())
 
         if kc == "escape":
             self.switch_to("home")
@@ -765,8 +798,10 @@ class GameScreen(Screen):
         elif kc == "p":
             self.clock.toggle()
         elif kc == "r":
-            self.seek(self.game_logic.get_start_time(self.display.mode))
+            self.seek(self.controller.get_start_time(self.display.mode))
             self.clock.start()
+        elif not self.clock.is_paused() and hasattr(self.controller, "on_key_down"):
+            self.controller.on_key_down(keycode, self.get_time())
 
     def on_resize(self, win_size):
         resize_topleft_label(self.info)
@@ -796,9 +831,10 @@ class GameScreen(Screen):
         # okay so this is just doing the preview/demo calls
         # probably relevant to lauren because u woudl replace the preview logic with game logic
         # yes ma'am
-        self.game_logic.on_update(now)
+        if not self.clock.is_paused():
+            self.controller.on_update(now)
 
-        if self.game_logic.game_over:
+        if getattr(self.controller, "game_over", False):
             self.clock.stop()
             if self.audio_ctrl:
                 self.audio_ctrl.stop()
@@ -810,7 +846,7 @@ class GameScreen(Screen):
         mode = self.display.mode
         title = "MELODY" if mode == "melody" else "RHYTHM"
         source = self.song.bass_name if mode == "melody" else self.song.drum_name
-        status = "PAUSED" if self.clock.is_paused() else "PREVIEW"
+        status = "PAUSED" if self.clock.is_paused() else ("PREVIEW" if self.controller is self.preview else "PLAYING")
         self.info.text = (
             f"MIDI DASH | {title}\n"
             f"{Screen.globals.level_title} - {Screen.globals.artist} | {source}\n"
