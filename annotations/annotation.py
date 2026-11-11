@@ -99,7 +99,6 @@ class Annotation:
         for start, end, pitch, velocity, channel in overlapping:
             last_pitch = None if not res else res[-1][2]
             if last_pitch is not None and abs(pitch - last_pitch) >= MAX_PITCH_DIFF:
-                print(abs(pitch - last_pitch))
                 pitch = last_pitch + MAX_PITCH_DIFF if pitch >= last_pitch else last_pitch - MAX_PITCH_DIFF
 
             min_dist = max(MIN_DIST_SCALE * abs(pitch - last_pitch), MIN_DIST) if last_pitch is not None else MIN_DIST 
