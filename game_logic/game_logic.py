@@ -11,6 +11,7 @@ class GameController:
         self.is_jumping = False
         self.jump_strength = 500
         self.jump_time = 0
+        self.jump_target_time = 0
         self.jump_target_idx = 0
 
         self.current_height = self.platforms[0][2]

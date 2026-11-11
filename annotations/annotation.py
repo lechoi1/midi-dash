@@ -1,5 +1,5 @@
 from pathlib import Path
-from mido import MidiFile, MidiTrack, Message, tick2second
+from mido import MidiFile, MidiTrack, Message, MetaMessage, tick2second
 from imslib import linear_map
 from collections import defaultdict
 import random
@@ -12,10 +12,10 @@ MAX_HEIGHT = 0.9
 
 
 # configurable parameters
-MIN_LENGTH_IN_TICKS = 400
-MAX_LENGTH_IN_TICKS = 1000
-MIN_DIST_SCALE = 30
-MIN_DIST = 100
+MIN_LENGTH_IN_TICKS = 300
+MAX_LENGTH_IN_TICKS = 500
+MIN_DIST_SCALE = 50
+MIN_DIST = 200
 MAX_PITCH_DIFF = 7
 
 # uses different channel for each type of object
@@ -25,6 +25,15 @@ class Annotation:
     def __init__(self, filepath):
         self.file = Path(filepath)
         self.old_midi = MidiFile(self.file) # converts file to MIDI
+        self.last_time = 0
+
+        for track in self.old_midi.tracks:
+            curr_track_time = 0
+
+            for msg in track:
+                curr_track_time += msg.time
+                if msg.type == "end_of_track":
+                    self.last_time = max(self.last_time, curr_track_time)
 
 
 
@@ -103,12 +112,14 @@ class Annotation:
 
             min_dist = max(MIN_DIST_SCALE * abs(pitch - last_pitch), MIN_DIST) if last_pitch is not None else MIN_DIST 
             if not res or start >= res[-1][1] + min_dist:
-                new_end = max(end, start + self.find_length())
-                res.append([start, new_end, pitch, velocity, channel])
+                new_end = min(self.last_time, max(end, start + self.find_length()))
+                if new_end > start:
+                    res.append([start, new_end, pitch, velocity, channel])
             else: # overlaps
-                new_start = res[-1][1] + min_dist # new start is old end
-                new_end = max(end, new_start + self.find_length())
-                res.append([new_start, new_end, pitch, velocity, channel])
+                new_start = min(self.last_time, res[-1][1] + min_dist) # new start is old end
+                new_end = min(self.last_time, max(end, new_start + self.find_length()))
+                if new_start < new_end:
+                    res.append([new_start, new_end, pitch, velocity, channel])
 
 
         return res
@@ -134,6 +145,8 @@ class Annotation:
             off_message = Message('note_off', note=pitch, velocity=new_pos, time=end - start, channel=0)
             new_track.append(off_message)
             last_time = end
+
+        new_track.append(MetaMessage('end_of_track', time=self.last_time - last_time))
 
 
 
