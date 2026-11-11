@@ -16,7 +16,7 @@ class GameController:
 
         self.current_height = self.platforms[0][2]
         self.velocity = 0
-        self.base_gravity = -1500
+        self.base_gravity = -3000
         self.current_gravity = self.base_gravity
 
         self.idx = 0
@@ -90,7 +90,7 @@ class GameController:
         if self.game_over or self.game_win:
             self.reset(now)
         else:
-            if now >= self.platforms[-1][1]:
+            if now >= self.platforms[-1][0]:
                 self.game_win = True
 
             if self.last_update_time is None:

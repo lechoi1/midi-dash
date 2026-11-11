@@ -15,7 +15,7 @@ MAX_HEIGHT = 0.9
 MIN_LENGTH_IN_TICKS = 300
 MAX_LENGTH_IN_TICKS = 500
 MIN_DIST_SCALE = 50
-MIN_DIST = 200
+MIN_DIST = 300
 MAX_PITCH_DIFF = 7
 
 # uses different channel for each type of object
@@ -110,7 +110,7 @@ class Annotation:
             if last_pitch is not None and abs(pitch - last_pitch) >= MAX_PITCH_DIFF:
                 pitch = last_pitch + MAX_PITCH_DIFF if pitch >= last_pitch else last_pitch - MAX_PITCH_DIFF
 
-            min_dist = max(MIN_DIST_SCALE * abs(pitch - last_pitch), MIN_DIST) if last_pitch is not None else MIN_DIST 
+            min_dist = max(MIN_DIST_SCALE * abs(pitch - last_pitch), MIN_DIST) if last_pitch is not None else MIN_DIST
             if not res or start >= res[-1][1] + min_dist:
                 new_end = min(self.last_time, max(end, start + self.find_length()))
                 if new_end > start:
@@ -151,16 +151,3 @@ class Annotation:
 
 
         return new_midi
-
-
-
-
-
-
-
-        
-        
-
-
-
-
