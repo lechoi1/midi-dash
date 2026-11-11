@@ -47,19 +47,32 @@ class GameController:
             self.is_jumping = True
             self.jump_time = now
 
-            self.jump_target_idx = min(self.idx + 1, len(self.platforms) - 1)
-            current = self.platforms[self.idx]
-            next = self.platforms[self.jump_target_idx]
+            start, end, height = self.platforms[self.idx]
+            time_to_end = end - now
 
-            gap_duration = next[0] - current[1]
-            y_start = current[2]
-            y_target = next[2]
-            dy = y_target - y_start
+            # gap jump
+            if time_to_end <= 0.1 and self.idx < len(self.platforms) - 1:
+                self.jump_target_idx = min(self.idx + 1, len(self.platforms) - 1)
+                next = self.platforms[self.jump_target_idx]
 
-            # have to float more if the gap between is larger
-            if gap_duration > 0.3:
-                self.current_gravity = self.base_gravity * max(0.3, 0.4 / gap_duration)
+                gap_duration = next[0] - end
+                y_start = height
+                y_target = next[2]
+                dy = y_target - y_start
+
+                # have to float more if the gap between is larger
+                if gap_duration > 0.3:
+                    self.current_gravity = self.base_gravity * max(0.3, 0.4 / gap_duration)
+                else:
+                    self.current_gravity = self.base_gravity
+
+            # same platform jump
             else:
+                self.jump_target_idx = self.idx
+                y_target = height
+                dy = 0
+                gap_duration = min(0.5, max(0.2, time_to_end - 0.05))
+                self.jump_target_time = now + gap_duration
                 self.current_gravity = self.base_gravity
 
             # kinematics :(
@@ -93,7 +106,9 @@ class GameController:
 
                 target_s, target_e, target_h = self.platforms[self.jump_target_idx]
 
-                if now >= target_s and self.current_height <= target_h:
+                threshold = self.jump_target_time if self.jump_target_idx == self.idx else target_s
+
+                if now >= threshold and self.current_height <= target_h:
                     self.current_height = target_h
                     self.is_jumping = False
                     self.velocity = 0
