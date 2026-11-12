@@ -15,7 +15,7 @@ MAX_HEIGHT = 0.9
 MIN_LENGTH_IN_TICKS = 300
 MAX_LENGTH_IN_TICKS = 500
 MIN_DIST_SCALE = 50
-MIN_DIST = 300
+MIN_DIST = 100
 MAX_PITCH_DIFF = 7
 
 # uses different channel for each type of object
