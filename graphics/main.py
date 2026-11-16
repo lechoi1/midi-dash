@@ -716,7 +716,7 @@ class GameScreen(Screen):
         # converts stuff to these
         self.rails = [note[:3] for note in self.song.bass]
         self.platforms = make_preview_platforms(self.annotated_song.drums, Window.height)
-        self.obstacle_notes = make_preview_obstacles(self.platforms)
+        self.obstacle_notes = make_preview_obstacles(self.annotated_song.drums)
         self.display = GameDisplay(self.rails, self.platforms, self.obstacle_notes)
 
         # preview so itcan show the movement without actually requiring input

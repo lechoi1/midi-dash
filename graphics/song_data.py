@@ -94,7 +94,7 @@ class SongAnnotatedData:
         self.annotation = Annotation(filepath)
 
 
-        old_drum_track = self.annotation.find_index("drums")
+        old_drum_track = self.annotation.find_index("bass")
         self.midi = self.annotation.annotate(old_drum_track) # rn, only has drums
 
         self.midi.ticks_per_beat = self.annotation.old_midi.ticks_per_beat

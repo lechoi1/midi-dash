@@ -17,6 +17,7 @@ MAX_LENGTH_IN_TICKS = 500
 MIN_DIST_SCALE = 50
 MIN_DIST = 100
 MAX_PITCH_DIFF = 7
+NUM_COMBINE_OBSTACLE = 2
 
 # uses different channel for each type of object
 # currently, only uses channel 0 because only platform
@@ -102,6 +103,8 @@ class Annotation:
         return random.randint(MIN_LENGTH_IN_TICKS, MAX_LENGTH_IN_TICKS)
 
 
+
+    # velocity keeps track of how many merged 
     def merge_overlapping(self, track_idx):
         overlapping = self.find_intervals(track_idx)
         res = [] # returns (start, end, pitch, velocity, channel) for non-overlapping picking highest pitch for each
@@ -114,21 +117,40 @@ class Annotation:
             if not res or start >= res[-1][1] + min_dist:
                 new_end = min(self.last_time, max(end, start + self.find_length()))
                 if new_end > start:
-                    res.append([start, new_end, pitch, velocity, channel])
+                    res.append([start, new_end, pitch, 1, 0]) # channel 0 represents that just platform
             else: # overlaps
                 new_start = min(self.last_time, res[-1][1] + min_dist) # new start is old end
                 new_end = min(self.last_time, max(end, new_start + self.find_length()))
                 if new_start < new_end:
-                    res.append([new_start, new_end, pitch, velocity, channel])
+                    res.append([new_start, new_end, pitch, 1, 0]) # channel 0 represents that just platform
 
 
         return res
 
 
+    def combine_obstacles(self, track_idx):
+        intervals = self.merge_overlapping(track_idx)
+        res = []
+        for start, end, pitch, num_occur, channel in intervals:
+            if not res or pitch != res[-1][2]:
+                res.append([start, end, pitch, num_occur, channel])
+            else:
+                res[-1][3] += 1 # increase number of occurrences
+                res[-1][1] = max(res[-1][1], end)
+        return res
+
+    def generate_obstacles(self, track_idx):
+        intervals = self.combine_obstacles(track_idx)
+        for interval in intervals:
+            if interval[3] >= NUM_COMBINE_OBSTACLE:
+                interval[4] = 1 # register as obstacle
+        return intervals
+                
+
 
     # given track_idx, uses note_on and note_off to find the corresponding platforms and returns new midi
     def annotate(self, track_idx):
-        intervals = self.merge_overlapping(track_idx)
+        intervals = self.generate_obstacles(track_idx)
 
         new_midi = MidiFile()
         new_track = MidiTrack()
@@ -137,13 +159,24 @@ class Annotation:
 
         # pick the highest note at any point in time
         # first, find list of all (start, end, pitch)
+        # register obstacles with channel 1
         last_time = 0
         for start, end, pitch, velocity, channel in intervals:
             new_pos = int(self.find_y_pos(pitch) * 10)
+            mid = (start + end) // 2
             on_message = Message('note_on', note=pitch, velocity=new_pos, time=start - last_time, channel=0)
             new_track.append(on_message)
-            off_message = Message('note_off', note=pitch, velocity=new_pos, time=end - start, channel=0)
+            if channel == 1:
+                obstacle_on = Message('note_on', note=pitch, velocity=new_pos, time=mid - start, channel=1)
+                new_track.append(obstacle_on)
+
+            end_time = end - start if channel == 0 else end - mid
+            off_message = Message('note_off', note=pitch, velocity=new_pos, time= end_time, channel=0)
             new_track.append(off_message)
+            if channel == 1:
+                obstacle_off = Message('note_off', note=pitch, velocity=new_pos, time= 0, channel=1)
+                new_track.append(obstacle_off)
+
             last_time = end
 
         new_track.append(MetaMessage('end_of_track', time=self.last_time - last_time))

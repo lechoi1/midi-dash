@@ -9,17 +9,18 @@ from bisect import bisect_right
 def make_preview_platforms(drums, max_height):
     platforms = []
     for start, end, pitch, velocity, channel in drums:
-        height = velocity / 10 * max_height
-        platforms.append((start, end, height))
+        if channel == 0:
+            height = velocity / 10 * max_height
+            platforms.append((start, end, height))
     return platforms
 
 # obstacles eventually replace with something real
-def make_preview_obstacles(platforms):
-    if len(platforms) < 2:
-        return []
-    start, end, height = platforms[1]
-    center = (start + end) / 2
-    return [(center - 0.06, center + 0.06, 60, 100, 1)]
+def make_preview_obstacles(drums):
+    res = []
+    for start, end, pitch, velocity, channel in drums:
+        if channel == 1: # need to place obstacle, start = end in this case
+            res.append((start - 0.06, start + 0.06, 60, 100, 1))
+    return res
 
 
 class PreviewController:
