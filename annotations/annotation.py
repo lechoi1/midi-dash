@@ -5,7 +5,7 @@ from collections import defaultdict
 import random
 
 MIN_PITCH = 36
-MAX_PITCH = 96
+MAX_PITCH = 50
 
 MIN_HEIGHT = 0.1
 MAX_HEIGHT = 0.9
@@ -18,6 +18,7 @@ MIN_DIST_SCALE = 50
 MIN_DIST = 100
 MAX_PITCH_DIFF = 7
 NUM_COMBINE_OBSTACLE = 2
+SPIKE_LENGTH = 40
 
 # uses different channel for each type of object
 # currently, only uses channel 0 because only platform
