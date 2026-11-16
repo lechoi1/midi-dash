@@ -55,6 +55,10 @@ def display_scale():
 def height_to_ypos(height):
     return Window.height * 0.2 + height * display_scale()
 
+def max_player_height(margin=20):
+    scale = display_scale()
+    return (Window.height * 0.8 - margin) / scale - PLAYER_SIZE * 2
+
 def pitch_name(pitch):
     names = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
     return f"{names[pitch % 12]}{pitch // 12 - 1}"
@@ -717,7 +721,7 @@ class GameScreen(Screen):
 
         # preview so itcan show the movement without actually requiring input
         self.preview = PreviewController(self.song, self.platforms, self.display)
-        self.game_logic = GameController(self.song, self.platforms, self.display)
+        self.game_logic = GameController(self.song, self.platforms, self.display, max_player_height)
 
         # now u can choose which controller u cant to use
         self.controllers = {"melody": self.preview, "rhythm": self.game_logic}
@@ -770,7 +774,7 @@ class GameScreen(Screen):
         self.display.set_mode(mode)
 
         self.controller = self.controllers[mode]
-        self.controller.reset(now)
+        self.controller.reset()
         self.display.on_update(now)
 
         # kinda confusing but it says rhythm if ur currently on melody so u can switch to it
@@ -787,7 +791,7 @@ class GameScreen(Screen):
     def seek(self, now):
         now = max(0, min(now, self.song.duration))
         self.clock.set_time(now)
-        self.controller.reset(now)
+        self.controller.reset()
         if self.audio_ctrl:
             self.audio_ctrl.set_time(now)
 
