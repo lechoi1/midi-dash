@@ -5,7 +5,7 @@ from collections import defaultdict
 import random
 
 MIN_PITCH = 36
-MAX_PITCH = 50
+MAX_PITCH = 60
 
 MIN_HEIGHT = 0.1
 MAX_HEIGHT = 0.9
