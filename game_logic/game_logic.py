@@ -143,7 +143,7 @@ class GameController:
                 self.game_over = True
 
         else:
-            if now >= (self.platforms[-1][0] + 0.05):
+            if now >= (self.platforms[-1][1] - 0.05):
                 self.game_win = True
 
             self.idx = max(0, bisect_right(self.platform_starts, now) - 1)
