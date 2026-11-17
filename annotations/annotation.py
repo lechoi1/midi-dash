@@ -5,7 +5,7 @@ from collections import defaultdict
 import random
 
 MIN_PITCH = 36
-MAX_PITCH = 60
+MAX_PITCH = 55
 
 MIN_HEIGHT = 0.1
 MAX_HEIGHT = 0.9
@@ -189,8 +189,6 @@ class Annotation:
 
             last_time = end
 
-        print(last_time)
-        print(self.last_time)
         new_track.append(MetaMessage('end_of_track', time=self.last_time - last_time))
 
 
