@@ -22,8 +22,8 @@ def make_preview_platforms(drums, max_height):
 def make_preview_obstacles(drums):
     res = []
     for start, end, pitch, velocity, channel in drums:
-        if channel == 1: # need to place obstacle, start = end in this case
-            res.append((start - 0.06, start + 0.06, 60, 100, 1))
+        if channel == 1: # need to place obstacle
+            res.append((start, end, 60, 100, 1))
     return res
 
 

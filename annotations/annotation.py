@@ -17,8 +17,11 @@ MAX_LENGTH_IN_TICKS = 500
 MIN_DIST_SCALE = 50
 MIN_DIST = 100
 MAX_PITCH_DIFF = 7
+
+MIN_SPIKES = 1
+MAX_SPIKES = 3
 NUM_COMBINE_OBSTACLE = 2
-SPIKE_LENGTH = 40
+SPIKE_LENGTH = 50
 
 # uses different channel for each type of object
 # currently, only uses channel 0 because only platform
@@ -146,6 +149,10 @@ class Annotation:
             if interval[3] >= NUM_COMBINE_OBSTACLE:
                 interval[4] = 1 # register as obstacle
         return intervals
+
+    def find_number_obstacles(self):
+        return random.randint(MIN_SPIKES, MAX_SPIKES)
+
                 
 
 
@@ -164,22 +171,26 @@ class Annotation:
         last_time = 0
         for start, end, pitch, velocity, channel in intervals:
             new_pos = int(self.find_y_pos(pitch) * 10)
+            num_spikes = self.find_number_obstacles()
             mid = (start + end) // 2
             on_message = Message('note_on', note=pitch, velocity=new_pos, time=start - last_time, channel=0)
             new_track.append(on_message)
             if channel == 1:
-                obstacle_on = Message('note_on', note=pitch, velocity=new_pos, time=mid - start, channel=1)
-                new_track.append(obstacle_on)
+                for ind in range(num_spikes):
+                    time_on = mid - start if ind == 0 else 0
+                    obstacle_on = Message('note_on', note=pitch, velocity=new_pos, time=time_on, channel=1)
+                    new_track.append(obstacle_on)
+                    obstacle_off = Message('note_off', note=pitch, velocity=new_pos, time=SPIKE_LENGTH, channel=1)
+                    new_track.append(obstacle_off)
 
-            end_time = end - start if channel == 0 else end - mid
+            end_time = end - start if channel == 0 else end - (mid + num_spikes * SPIKE_LENGTH)
             off_message = Message('note_off', note=pitch, velocity=new_pos, time= end_time, channel=0)
             new_track.append(off_message)
-            if channel == 1:
-                obstacle_off = Message('note_off', note=pitch, velocity=new_pos, time= 0, channel=1)
-                new_track.append(obstacle_off)
 
             last_time = end
 
+        print(last_time)
+        print(self.last_time)
         new_track.append(MetaMessage('end_of_track', time=self.last_time - last_time))
 
 

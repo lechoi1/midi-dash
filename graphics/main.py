@@ -406,14 +406,13 @@ class RhythmDisplay(InstructionGroup):
         # obstacle stuff (only for rhythm for now)
         self.obstacles = []
         for note in obstacle_notes:
-            if note[4] == 1:
-                center = (note[0] + note[1]) / 2
-                for platform in self.platforms:
-                    if platform.platform[0] <= center <= platform.platform[1]:
-                        spike = SpikeDisplay(note, platform)
-                        self.obstacles.append(spike)
-                        self.add(spike)
-                        break
+            center = (note[0] + note[1]) / 2
+            for platform in self.platforms:
+                if platform.platform[0] <= center <= platform.platform[1]:
+                    spike = SpikeDisplay(note, platform)
+                    self.obstacles.append(spike)
+                    self.add(spike)
+                    break
         self.player = JumpPlayerDisplay()
         self.add(self.player)
 
