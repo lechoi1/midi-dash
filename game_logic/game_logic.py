@@ -1,5 +1,6 @@
 import math
 from bisect import bisect_right
+from collision import Poly, Vector, collide
 
 class GameController:
     def __init__(self, song, platforms, display, get_ceiling):
@@ -7,10 +8,11 @@ class GameController:
         self.platforms = platforms  # list of tuples of the form (start, end, height)
         self.platform_starts = [p[0] for p in platforms]
         self.display = display
+        self.mode = display.mode
 
         self.base_gravity = -3000
         self.get_ceiling = get_ceiling
-        self.max_hop_dur = 0.4
+        self.max_hop_dur = 0.7
         self.gap_window = 0.4
         self.landing_window = 0.2
         self.slop_window = 0.1
@@ -108,9 +110,31 @@ class GameController:
             self.fall_time = now
             self.fall_height = self.current_height
 
+    def update_collision(self):
+        player = self.display.views[self.mode].player.square
+        bottom_left = player.pos
+        side = player.size[0]
+        center = Vector(bottom_left[0] + side/2, bottom_left[1] + side/2)
+        self.player_collide_bounds = Poly.from_box(center, side, side)
+
+        obstacles = self.display.views["rhythm"].obstacles
+        for o in obstacles:
+            points = o.shape.points
+            vect_points = []
+            for i in range(0, len(points)//2, 2):
+                vect_points.append(Vector(points[i], points[i+1]))
+            o_poly = Poly(Vector(0, 0), vect_points)
+            if collide(self.player_collide_bounds, o_poly):
+                self.game_over = True
+
     def on_update(self, now):
+        self.mode = self.display.mode
+
         if self.game_over or self.game_win:
             self.reset()
+
+        if self.mode == "rhythm":
+            self.update_collision()
 
         if self.is_falling:
             t = now - self.fall_time
@@ -129,7 +153,7 @@ class GameController:
             else:
                 self.update_grounded(now)
 
-        if self.display.mode == "rhythm":
+        if self.mode == "rhythm":
             self.display.set_player_height(self.current_height)
             self.display.set_player_dist(0)
         else:       # melody mode
