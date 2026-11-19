@@ -3,13 +3,14 @@ from bisect import bisect_right
 from collision import Poly, Vector, collide
 
 class GameController:
-    def __init__(self, song, platforms, display, get_ceiling):
+    def __init__(self, song, platforms, display, get_ceiling, pitches):
         self.song = song
         self.platforms = platforms  # list of tuples of the form (start, end, height)
         self.platform_starts = [p[0] for p in platforms]
         self.display = display
         self.mode = display.mode
 
+        # rhythm stuff
         self.base_gravity = -3000
         self.get_ceiling = get_ceiling
         self.max_hop_dur = 0.7
@@ -17,6 +18,15 @@ class GameController:
         self.landing_window = 0.2
         self.slop_window = 0.1
         self.death_height = -300
+
+        # melody
+        self.pitches = pitches      # (start, end, pitch, velocity, channel)
+        self.pitch_starts = [p[0] for p in self.pitches]
+        self.pitch_changes = []
+        for now, next in zip(self.pitches, self.pitches[1:]):
+            if now[2] != next[2]:
+                self.pitch_changes.append((now[0], 1 if next[2] > now[2] else -1, now[2]))
+        self.change_times = [c[0] for c in self.pitch_changes]
 
         self.reset_state()
 
@@ -42,13 +52,23 @@ class GameController:
 
     def reset(self):
         self.reset_state()
-        self.display.set_player_height(self.current_height)
-        self.display.on_land()
+        if self.mode == "rhythm":
+            self.display.set_player_height(self.current_height)
+            self.display.on_land()
+        else:   # melody
+            self.display.on_land()
+            self.display.set_player_pitch(self.pitches[0], True)
 
     def on_key_down(self, keycode, now):
         kc = keycode[1]
-        if kc == "spacebar" and not self.is_jumping:
-            self.try_jump(now)
+        if self.mode == "rhythm":
+            if kc == "spacebar" and not self.is_jumping:
+                self.try_jump(now)
+        else:   # melody
+            if kc == "w":
+                self.go_up()
+            elif kc == "s":
+                self.go_down()
 
     def find_gravity(self, dy, duration):
         h = max(self.get_ceiling() - self.current_height, dy, 0)
@@ -56,6 +76,12 @@ class GameController:
         a_low = 2 * ((2 * h - dy) - root) / duration ** 2
         a_high = 2 * ((2 * h - dy) + root) / duration ** 2
         return -min(max(-self.base_gravity, a_low), a_high)
+
+    # def go_up(self):
+    #     pass
+
+    # def go_down(self):
+    #     pass
 
     def try_jump(self, now):
         if self.is_falling:
@@ -136,25 +162,25 @@ class GameController:
         if self.mode == "rhythm":
             self.update_collision()
 
-        if self.is_falling:
-            t = now - self.fall_time
-            self.current_height = self.fall_height + 0.5 * self.base_gravity * t**2
-            if self.current_height <= self.death_height:
-                self.game_over = True
+            if self.is_falling:
+                t = now - self.fall_time
+                self.current_height = self.fall_height + 0.5 * self.base_gravity * t**2
+                if self.current_height <= self.death_height:
+                    self.game_over = True
 
-        else:
-            if now >= (self.platforms[-1][1] - 0.05):
-                self.game_win = True
-
-            self.idx = max(0, bisect_right(self.platform_starts, now) - 1)
-
-            if self.is_jumping:
-                self.update_jump(now)
             else:
-                self.update_grounded(now)
+                if now >= (self.platforms[-1][1] - 0.05):
+                    self.game_win = True
 
-        if self.mode == "rhythm":
+                self.idx = max(0, bisect_right(self.platform_starts, now) - 1)
+
+                if self.is_jumping:
+                    self.update_jump(now)
+                else:
+                    self.update_grounded(now)
+
             self.display.set_player_height(self.current_height)
             self.display.set_player_dist(0)
+
         else:       # melody mode
             pass

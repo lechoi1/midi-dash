@@ -868,6 +868,7 @@ class GameScreen(Screen):
         self.annotated_song = Screen.globals.annotated_song
         self.clock = Clock()
         self.clock.stop()
+        self.pitches = self.song.bass
 
         # converts stuff to these
         self.rails = [note[:3] for note in self.song.bass]
@@ -877,10 +878,10 @@ class GameScreen(Screen):
 
         # preview so itcan show the movement without actually requiring input
         self.preview = PreviewController(self.song, self.platforms, self.display)
-        self.game_logic = GameController(self.song, self.platforms, self.display, max_player_height)
+        self.game_logic = GameController(self.song, self.platforms, self.display, max_player_height, self.pitches)
 
         # now u can choose which controller u cant to use
-        self.controllers = {"melody": self.preview, "rhythm": self.game_logic}
+        self.controllers = {"melody": self.game_logic, "rhythm": self.game_logic}
         self.controller = self.controllers[self.display.mode] # u can make either mode use either controller for testing
 
         self.canvas.add(self.display)
