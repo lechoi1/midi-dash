@@ -43,6 +43,11 @@ class GameController:
         self.jump_start_height = 0
         self.jump_v0 = 0
         self.jump_gravity = self.base_gravity
+
+        self.idx_mel = 0
+        self.pitch = self.pitches[0][2]
+        self.in_flight = False
+
         self.game_over = self.game_win = False
 
     def get_start_time(self, mode):
@@ -56,8 +61,7 @@ class GameController:
             self.display.set_player_height(self.current_height)
             self.display.on_land()
         else:   # melody
-            self.display.on_land()
-            self.display.set_player_pitch(self.pitches[0], True)
+            self.display.set_player_pitch(self.pitch)
 
     def on_key_down(self, keycode, now):
         kc = keycode[1]
@@ -77,11 +81,14 @@ class GameController:
         a_high = 2 * ((2 * h - dy) + root) / duration ** 2
         return -min(max(-self.base_gravity, a_low), a_high)
 
-    # def go_up(self):
-    #     pass
+    def go_up(self):
+        if self.in_flight or self.idx_mel >= len(self.change_times):
+            return
 
-    # def go_down(self):
-    #     pass
+        start, dir, end = self.pitch_changes[self.idx_mel]
+
+    def go_down(self):
+        pass
 
     def try_jump(self, now):
         if self.is_falling:
