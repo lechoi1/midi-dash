@@ -133,12 +133,14 @@ class Annotation:
             if not res or start >= res[-1][1] + min_dist:
                 new_end = min(self.last_time, max(end, start + self.find_length()))
                 new_end = self.quantize(new_end, self.platform_size)
+                print(new_end)
                 if new_end > start:
                     res.append([start, new_end, pitch, 1, 0]) # channel 0 represents that just platform
             else: # overlaps
                 new_start = min(self.last_time, res[-1][1] + min_dist) # new start is old end
                 new_end = min(self.last_time, max(end, new_start + self.find_length()))
                 new_end = self.quantize(new_end, self.platform_size)
+                print(new_end)
                 if new_start < new_end:
                     res.append([new_start, new_end, pitch, 1, 0]) # channel 0 represents that just platform
 
