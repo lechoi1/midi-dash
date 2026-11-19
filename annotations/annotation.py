@@ -23,6 +23,10 @@ MAX_SPIKES = 3
 NUM_COMBINE_OBSTACLE = 2
 SPIKE_LENGTH = 50
 
+
+PLATFORM_SUBDIV = 1 # rounds to nearest beat
+OBSTACLE_SUBDIV = 1 # rounds to nearest beat
+
 # uses different channel for each type of object
 # currently, only uses channel 0 because only platform
 # uses new pitch for percent of height to make platform height
@@ -30,6 +34,9 @@ class Annotation:
     def __init__(self, filepath):
         self.file = Path(filepath)
         self.old_midi = MidiFile(self.file) # converts file to MIDI
+        self.ticks_per_beat = self.old_midi.ticks_per_beat
+        self.platform_size = self.ticks_per_beat / PLATFORM_SUBDIV
+        self.obstacle_size = self.ticks_per_beat / OBSTACLE_SUBDIV
         self.last_time = 0
 
         for track in self.old_midi.tracks:
@@ -95,6 +102,8 @@ class Annotation:
                     if now > start:
                         notes.append([start, now, msg.note, velocity, msg.channel])
 
+
+
         # final noteoff
         for (channel, pitch), starts in pending.items():
             for start, velocity in starts:
@@ -105,6 +114,9 @@ class Annotation:
     # generates random length between MIN_LENGTH_IN_TICKS and MAX_LENGTH_IN_TICKS
     def find_length(self):
         return random.randint(MIN_LENGTH_IN_TICKS, MAX_LENGTH_IN_TICKS)
+
+    def quantize(self, time, size):
+        return int(round(time / size) * size)
 
 
 
@@ -120,11 +132,13 @@ class Annotation:
             min_dist = max(MIN_DIST_SCALE * abs(pitch - last_pitch), MIN_DIST) if last_pitch is not None else MIN_DIST
             if not res or start >= res[-1][1] + min_dist:
                 new_end = min(self.last_time, max(end, start + self.find_length()))
+                new_end = self.quantize(new_end, self.platform_size)
                 if new_end > start:
                     res.append([start, new_end, pitch, 1, 0]) # channel 0 represents that just platform
             else: # overlaps
                 new_start = min(self.last_time, res[-1][1] + min_dist) # new start is old end
                 new_end = min(self.last_time, max(end, new_start + self.find_length()))
+                new_end = self.quantize(new_end, self.platform_size)
                 if new_start < new_end:
                     res.append([new_start, new_end, pitch, 1, 0]) # channel 0 represents that just platform
 
@@ -177,13 +191,13 @@ class Annotation:
             new_track.append(on_message)
             if channel == 1:
                 for ind in range(num_spikes):
-                    time_on = mid - start if ind == 0 else 0
-                    obstacle_on = Message('note_on', note=pitch, velocity=new_pos, time=time_on, channel=1)
+                    time_on = self.quantize(mid, self.obstacle_size) if ind == 0 else start
+                    obstacle_on = Message('note_on', note=pitch, velocity=new_pos, time=time_on - start, channel=1)
                     new_track.append(obstacle_on)
                     obstacle_off = Message('note_off', note=pitch, velocity=new_pos, time=SPIKE_LENGTH, channel=1)
                     new_track.append(obstacle_off)
 
-            end_time = end - start if channel == 0 else end - (mid + num_spikes * SPIKE_LENGTH)
+            end_time = end - start if channel == 0 else end - (self.quantize(mid, self.obstacle_size) + num_spikes * SPIKE_LENGTH)
             off_message = Message('note_off', note=pitch, velocity=new_pos, time= end_time, channel=0)
             new_track.append(off_message)
 
