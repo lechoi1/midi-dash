@@ -359,19 +359,14 @@ class JumpPlayerDisplay(CharacterDisplay):
     def __init__(self):
         super().__init__()
         self.height = 90
-        self.dist = 0
 
     def set_height(self, height):
         self.height = height
         self.draw()
 
-    def set_dist(self, dist):
-        self.dist = dist
-        self.draw()
-
     def draw(self):
         # convert bottom of player height to square center pos
-        x = Window.width * PLAYER_X_PCT + self.dist
+        x = Window.width * PLAYER_X_PCT
         y = height_to_ypos(self.height) + PLAYER_SIZE * display_scale() / 2
         self.set_position(x, y)
 
@@ -561,9 +556,6 @@ class GameDisplay(InstructionGroup):
 
     def set_player_height(self, height):
         self.views["rhythm"].player.set_height(height)
-
-    def set_player_dist(self, dist):
-        self.views["rhythm"].player.set_dist(dist)
 
     # bars that show solo start and end
     def update_solo_bars(self, now):
