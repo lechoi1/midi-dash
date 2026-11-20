@@ -16,7 +16,7 @@ class GameController:
         self.max_hop_dur = 0.7
         self.gap_window = 0.4
         self.landing_window = 0.2
-        self.slop_window = 0.1
+        self.slop_window = 0.2
         self.death_height = -300
 
         # melody
@@ -25,7 +25,9 @@ class GameController:
         self.pitch_changes = []
         for now, next in zip(self.pitches, self.pitches[1:]):
             if now[2] != next[2]:
-                self.pitch_changes.append((now[0], 1 if next[2] > now[2] else -1, now[2]))
+                self.pitch_changes.append((next[0], 1 if next[2] > now[2] else -1, next[2]))
+        self.change_times = [c[0] for c in self.pitch_changes]
+        self.fly_duration = 0.8
 
         self.reset_state()
 
@@ -46,6 +48,8 @@ class GameController:
         self.idx_mel = 0
         self.pitch = self.pitches[0][2]
         self.in_flight = False
+        self.fly_time = 0
+        self.fly_dir = 1
 
         self.game_over = self.game_win = False
 
@@ -58,9 +62,9 @@ class GameController:
         self.reset_state()
         if self.mode == "rhythm":
             self.display.set_player_height(self.current_height)
-            self.display.on_land()
         else:   # melody
             self.display.set_player_pitch(self.pitch)
+        self.display.on_land()
 
     def on_key_down(self, keycode, now):
         kc = keycode[1]
@@ -69,7 +73,7 @@ class GameController:
                 self.try_jump(now)
         else:   # melody
             if kc in ["w", "s"]:
-                act_dir = 1 if "w" else -1
+                act_dir = 1 if kc == "w" else -1
                 self.try_fly(act_dir, now)
 
     def find_gravity(self, dy, duration):
@@ -83,22 +87,20 @@ class GameController:
         if self.in_flight or self.idx_mel >= len(self.pitch_changes):
             return
 
-        start, exp_dir, end = self.pitch_changes[self.idx_mel]
-        if abs(now - end) <= self.slop_window:
-            if act_dir == exp_dir:
-                self.display.set_player_pitch(self.pitch)
-                self.pitch = self.pitches[self.idx_mel][2]
-                return
+        time, exp_dir, new_pitch = self.pitch_changes[self.idx_mel]
+        if abs(now - time) <= self.slop_window and act_dir == exp_dir:
+            self.idx_mel += 1
+            self.pitch = new_pitch
+            self.display.set_player_pitch(self.pitch)
+            return
 
         self.eject(act_dir, now)
 
     def eject(self, dir, now):
         self.in_flight = True
-        if dir == 1:    # shoot up
-            self.display.on_jump(now)
-        else:   # fly down
-            self.display.on_jump(now)
-        self.game_over = True
+        self.fly_time = now
+        self.fly_dir = dir
+        self.display.on_jump(now)
 
     def try_jump(self, now):
         if self.is_falling:
@@ -199,5 +201,21 @@ class GameController:
             self.display.set_player_height(self.current_height)
 
         else:       # melody mode
-            self.idx_mel = max(0, bisect_right(self.pitch_starts, now) - 1)
-            self.display.set_player_pitch(self.pitch)
+            if self.in_flight:
+                frac = min(1, (now - self.fly_time) / self.fly_duration)
+                low, high = self.display.views["melody"].pitch_range
+                self.display.set_player_pitch(self.pitch + self.fly_dir * 2 * (high - low) * frac ** 2, False)
+                self.game_over = frac >= 1
+                return
+
+            if self.idx_mel is None:
+                self.idx_mel = max(0, bisect_right(self.change_times, now - self.slop_window) - 1)
+                self.pitch = self.pitch_changes[self.idx_mel - 1][2] if self.idx_mel else self.pitches[0][2]
+                self.display.set_player_pitch(self.pitch)
+
+            if self.idx_mel < len(self.pitch_changes):
+                time, exp_dir, _ = self.pitch_changes[self.idx_mel]
+                if now > time + self.slop_window:
+                    self.eject(exp_dir, now)
+            elif now >= self.pitches[-1][1]:
+                self.game_win = True
