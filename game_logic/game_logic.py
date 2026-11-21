@@ -45,7 +45,7 @@ class GameController:
         self.jump_v0 = 0
         self.jump_gravity = self.base_gravity
 
-        self.idx_mel = 0
+        self.idx_mel = None
         self.pitch = self.pitches[0][2]
         self.in_flight = False
         self.fly_time = 0
@@ -59,6 +59,7 @@ class GameController:
         return self.song.get_start_time(mode)
 
     def reset(self):
+        self.mode = self.display.mode
         self.reset_state()
         if self.mode == "rhythm":
             self.display.set_player_height(self.current_height)
@@ -84,7 +85,7 @@ class GameController:
         return -min(max(-self.base_gravity, a_low), a_high)
 
     def try_fly(self, act_dir, now):
-        if self.in_flight or self.idx_mel >= len(self.pitch_changes):
+        if self.in_flight or self.idx_mel is None or self.idx_mel >= len(self.pitch_changes):
             return
 
         time, exp_dir, new_pitch = self.pitch_changes[self.idx_mel]
@@ -209,7 +210,7 @@ class GameController:
                 return
 
             if self.idx_mel is None:
-                self.idx_mel = max(0, bisect_right(self.change_times, now - self.slop_window) - 1)
+                self.idx_mel = max(0, bisect_right(self.change_times, now + self.slop_window))
                 self.pitch = self.pitch_changes[self.idx_mel - 1][2] if self.idx_mel else self.pitches[0][2]
                 self.display.set_player_pitch(self.pitch)
 
