@@ -3,6 +3,8 @@ from random import choice
 from imslib import quantize_tick_up, TICKS_PER_QUARTER
 
 PREVIEW_BPM = 122  # ideally akshaya annotation will have bpm so no need to hardcode later
+RHYTHM_PREVIEW_TIME = 12.0 # hardcode that will get replaced by akshaya annotation
+MODE_PREVIEW_TIME = 18.0
 
 # worst rhythm mapping of all time skull
 # sorry i highkey had no idea how it was gonna work and i couldnt do all drums
@@ -133,6 +135,34 @@ class Arpeggiator:
             self.sched.cancel(self.cmd)
             self.cmd = None
         self.stop_note()
+
+
+# Four beats of empty between two modes is the transition basically
+class ModeTransitionPreview:
+    def __init__(self, items, bpm=PREVIEW_BPM, source_mode="rhythm", target_mode="melody", target_time=MODE_PREVIEW_TIME):
+        self.source_mode = source_mode
+        self.target_mode = target_mode
+        self.target_item = min(items, key=lambda item: abs(item[0] - target_time)) if items else (target_time, target_time + 1, 48)
+        # finish crossing when the landing note reaches the now bar
+        self.end_time = self.target_item[0]
+        self.transition_beats = 4
+        self.enabled = True
+        self.set_bpm(bpm)
+        self.reset()
+
+    def set_bpm(self, bpm):
+        if bpm <= 0:
+            raise ValueError("positive bpm needed")
+        self.beat_seconds = 60.0 / bpm
+        # length of transition relative to bpm
+        self.start_time = self.end_time - self.transition_beats * self.beat_seconds
+
+    def reset(self):
+        # active = currently animating across the gap
+        self.active = False
+        self.done = False
+        self.entry_height = 0.5
+        self.entry_angle = 0
 
 
 # solo preview stuff
