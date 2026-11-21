@@ -12,7 +12,7 @@ MAX_HEIGHT = 0.9
 
 
 # configurable parameters
-MIN_LENGTH_IN_TICKS = 300
+MIN_LENGTH_IN_TICKS = 100
 MAX_LENGTH_IN_TICKS = 500
 MIN_DIST_SCALE = 50
 MIN_DIST = 100
@@ -120,7 +120,7 @@ class Annotation:
 
 
 
-    # velocity keeps track of how many merged 
+    # velocity keeps track of how many merged
     def merge_overlapping(self, track_idx):
         overlapping = self.find_intervals(track_idx)
         res = [] # returns (start, end, pitch, velocity, channel) for non-overlapping picking highest pitch for each
@@ -167,7 +167,6 @@ class Annotation:
     def find_number_obstacles(self):
         return random.randint(MIN_SPIKES, MAX_SPIKES)
 
-                
 
 
     # given track_idx, uses note_on and note_off to find the corresponding platforms and returns new midi
