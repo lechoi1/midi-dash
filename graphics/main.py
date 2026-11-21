@@ -19,10 +19,10 @@ if __package__: # u can run it as graphics.main like graphics is a package basic
     # and like i have on_update, on_jump, etc. similar functions in GameDisplay
     # so you can just call those in the game logic to call the corresopnding graphcis
     from .song_data import SongData, SongAnnotatedData, DEFAULT_MIDI
-    from .preview import make_preview_platforms, make_preview_obstacles, PreviewController, SoloPreview, PREVIEW_BPM
+    from .preview import make_preview_platforms, make_preview_obstacles, PreviewController, SoloPreview, ModeTransitionPreview, PREVIEW_BPM, RHYTHM_PREVIEW_TIME
 else:
     from song_data import SongData, DEFAULT_MIDI
-    from preview import make_preview_platforms, make_preview_obstacles, PreviewController, SoloPreview, PREVIEW_BPM
+    from preview import make_preview_platforms, make_preview_obstacles, PreviewController, SoloPreview, ModeTransitionPreview, PREVIEW_BPM, RHYTHM_PREVIEW_TIME
 
 
 TIME_SPAN = 4.0
@@ -41,6 +41,12 @@ PANEL_COLOR = get_color_from_hex("#292929")
 TEXT_COLOR = get_color_from_hex("#f2f2f2")
 MUTED_TEXT_COLOR = get_color_from_hex("#b8b8b8")
 PLAYER_SIZE = 24
+
+SECTION_BACKGROUNDS = {
+    "melody": get_color_from_hex("#182b42"),
+    "rhythm": get_color_from_hex("#293b1d"),
+    "solo": get_color_from_hex("#42351b"),
+}
 
 def time_to_xpos(note_time, now):
     return Window.width * PLAYER_X_PCT + (note_time - now) * Window.width * 0.7 / TIME_SPAN
@@ -73,6 +79,8 @@ class RailDisplay(InstructionGroup):
         super().__init__()
         self.rail = rail
         self.pitch_range = pitch_range
+        # song time interval for drawing (inf is just everything)
+        self.time_range = (float("-inf"), float("inf"))
 
         self.color = Color(*MELODY_COLOR, 0.4)
         self.shape = Rectangle()
@@ -86,6 +94,10 @@ class RailDisplay(InstructionGroup):
 
     def on_update(self, now):
         start, end, pitch = self.rail
+        start, end = max(start, self.time_range[0]), min(end, self.time_range[1])
+        if end <= start:
+            self.color.a = self.edge_color.a = 0
+            return False
 
         x1 = time_to_xpos(start, now)
         x2 = time_to_xpos(end, now)
@@ -256,7 +268,10 @@ class MelodyDisplay(InstructionGroup):
         self.pitch_range = (min(pitches), max(pitches)) if pitches else (48, 72)
         # if solo is active then u shouldnt diplay melody
         self.solo_active = False
+        self.sections = [(float("-inf"), float("inf"))]
         self.grid = InstructionGroup()
+        self.grid_lines = []
+        self.grid_labels = []
         self.terrain = InstructionGroup()
 
         self.rails = [RailDisplay(rail, self.pitch_range) for rail in rails]
@@ -271,6 +286,8 @@ class MelodyDisplay(InstructionGroup):
 
     def on_resize(self, win_size):
         self.grid.clear()
+        self.grid_lines.clear()
+        self.grid_labels.clear()
         if self.solo_active:
             return
         low, high = self.pitch_range
@@ -278,11 +295,16 @@ class MelodyDisplay(InstructionGroup):
             y = pitch_to_ypos(pitch, self.pitch_range)
             # grid lines for midi pitches
             self.grid.add(Color(1, 1, 1, 0.07))
-            self.grid.add(Line(points=(55, y, win_size[0], y), width=1))
+            for start, end in self.sections:
+                line = Line(width=1)
+                self.grid.add(line)
+                self.grid_lines.append((start, end, y, line))
             if pitch % 2 == 0:
                 # im just labeling every other line cus it was too cluttered
-                self.grid.add(Color(*MUTED_TEXT_COLOR))
+                color = Color(*MUTED_TEXT_COLOR)
+                self.grid.add(color)
                 self.grid.add(CLabelRect(cpos=(28, y), text=pitch_name(pitch), font_size=12))
+                self.grid_labels.append(color)
 
     # new solo stuff
     def set_solo(self, active):
@@ -293,6 +315,14 @@ class MelodyDisplay(InstructionGroup):
             self.on_resize(Window.size)
 
     def on_update(self, now):
+        for start, end, y, line in self.grid_lines:
+            left = max(55, min(Window.width, time_to_xpos(start, now)))
+            right = max(55, min(Window.width, time_to_xpos(end, now)))
+            line.points = (left, y, right, y) if right > left else ()
+        labels_visible = any(time_to_xpos(start, now) <= 28 < time_to_xpos(end, now)
+                             for start, end in self.sections)
+        for color in self.grid_labels:
+            color.a = 1 if labels_visible else 0
         if self.solo_active:
             # only player for solo (not rails etc)
             self.player.on_update(now)
@@ -316,6 +346,8 @@ class PlatformDisplay(InstructionGroup):
     def __init__(self, platform):
         super().__init__()
         self.platform = platform
+        # same as melody rail
+        self.time_range = (float("-inf"), float("inf"))
         self.color = Color(*RHYTHM_COLOR, 0.4)
         self.shape = Rectangle()
 
@@ -326,8 +358,13 @@ class PlatformDisplay(InstructionGroup):
         self.edge = Line(width=1)
         self.add(self.edge)
 
+    # most changes should be similar to melody
     def on_update(self, now):
         start, end, height = self.platform
+        start, end = max(start, self.time_range[0]), min(end, self.time_range[1])
+        if end <= start:
+            self.color.a = self.edge_color.a = 0
+            return False
         scale = display_scale()
 
         x1 = time_to_xpos(start, now)
@@ -375,6 +412,8 @@ class SpikeDisplay(InstructionGroup):
     def __init__(self, note, platform):
         super().__init__()
         self.note = note
+        # same as melody
+        self.time_range = (float("-inf"), float("inf"))
         self.platform = platform
         self.shape = Triangle()
         self.add(Color(*PLAYER_OUTLINE_COLOR))
@@ -382,6 +421,12 @@ class SpikeDisplay(InstructionGroup):
 
     def on_update(self, now):
         start, end, pitch, velocity, channel = self.note
+        # hidden spike offscreen
+        if not self.time_range[0] <= start < self.time_range[1]:
+            # there was a weird error so basically it now just makes a small triangle...
+            self.shape.points = (-100, -100, -99, -100, -99.5, -99)
+            return
+        end = min(end, self.time_range[1])
         x1, x2 = time_to_xpos(start, now), time_to_xpos(end, now)
         y = height_to_ypos(self.platform.platform[2])
         # triangle
@@ -430,6 +475,34 @@ class RhythmDisplay(InstructionGroup):
         self.player.on_update(now)
 
 
+# object is only getting drawn between where section begins and ends!!!
+class SectionDisplay(InstructionGroup):
+    # section display is helpful to manage which one is being shown
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.ranges = None
+        self.add(view)
+
+    def on_update(self, sections, now):
+        if sections == self.ranges:
+            return
+        self.ranges = list(sections)
+        # melody
+        if isinstance(self.view, MelodyDisplay):
+            self.view.sections = list(sections)
+            self.view.on_resize(Window.size)
+            objects = [(rail, rail.rail[0]) for rail in self.view.rails]
+        # rhythm
+        else:
+            objects = [(platform, platform.platform[0]) for platform in self.view.platforms]
+            objects += [(spike, spike.note[0]) for spike in self.view.obstacles]
+        for obj, start in objects:
+            # finds the first interval containing this onset or gives an empty
+            # interval if it belongs to another mode or blank gap
+            obj.time_range = next(((left, right) for left, right in sections if left <= start < right), (0, 0))
+
+
 # lauren this thing is probably most helpful to you
 # i have like on jump/on land/on note change/on up on down
 # can also set things like position etc, set player height is useful for jump
@@ -437,13 +510,30 @@ class RhythmDisplay(InstructionGroup):
 class GameDisplay(InstructionGroup):
     def __init__(self, rails, platforms, obstacle_notes=()):
         super().__init__()
-        self.add(Color(*BG_COLOR))
+        self.background_color = Color(*BG_COLOR)
+        self.add(self.background_color)
         self.background = Rectangle()
         self.add(self.background)
+        self.background_state = None
+        self.background_anim = None
+        self.background_time = 0
+
         self.mode = "melody"
+
+        self.environment_enabled = True
+        self.environment_start_mode = self.mode
+
         # solo preview new class
         self.solo = SoloPreview()
         self.solo.enabled = True
+
+        #hardcoded for now but will later be dictated by akshaya annotation
+        self.mode_transitions = (
+            ModeTransitionPreview(platforms, self.solo.bpm, "melody", "rhythm", RHYTHM_PREVIEW_TIME),
+            ModeTransitionPreview(rails, self.solo.bpm),
+            ModeTransitionPreview(platforms, self.solo.bpm, "melody", "rhythm", target_time=32.0),
+        )
+        self.mode_transition = self.mode_transitions[0]
 
         self.scene = InstructionGroup()
         self.add(self.scene)
@@ -463,14 +553,10 @@ class GameDisplay(InstructionGroup):
             self.add(label)
             self.solo_bars.append((color, bar))
             self.solo_note_markers.append((note_shape, label))
-        # dotted line before
-        self.transition_color = Color(*SOLO_BAR_COLOR, 0)
-        self.transition_bar = Line(width=1, dash_length=metrics.dp(10), dash_offset=metrics.dp(6))
-        self.transition_label = CLabelRect((0, 0), text="END SOLO", font_size=12,
-                                          font_name="Inconsolata")
-        self.add(self.transition_color)
-        self.add(self.transition_bar)
-        self.add(self.transition_label)
+        # copy to tranisiton views
+        self.mode_player = CharacterDisplay()
+        self.add(self.mode_player)
+        self.mode_player.color.a = self.mode_player.outline_color.a = 0
         self.add(Color(1, 1, 1, 0.13))
 
         self.nowbar = Line(width=1)
@@ -481,24 +567,52 @@ class GameDisplay(InstructionGroup):
         self.scene.clear()
         # having two diff biews makes it so u can live switch between melody or rhythm
         self.views = {"melody": MelodyDisplay(rails), "rhythm": RhythmDisplay(platforms, obstacle_notes)}
-        self.scene.add(self.views[self.mode])
+        # character drawn sepearatley from the scene display
+        self.sections = {}
+        for mode, view in self.views.items():
+            view.remove(view.player)
+            self.sections[mode] = SectionDisplay(view)
+        self.update_scene()
         self.on_resize(Window.size)
 
-    def set_mode(self, mode):
+    def update_scene(self):
         self.scene.clear()
+        for mode, section in self.sections.items():
+            if self.environment_enabled or mode == self.mode:
+                self.scene.add(section)
+        self.scene.add(self.views[self.mode].player)
+
+    def set_mode(self, mode):
         self.mode = mode
         self.solo.enabled = mode == "melody"
         self.solo.set_input()
         self.solo.noteoff()
-        self.scene.add(self.views[mode])
+        self.update_scene()
+
+    def update_environment(self, now):
+        # start end time song intervals
+        ranges = {"melody": [], "rhythm": []}
+        if self.environment_enabled:
+            mode, start = self.environment_start_mode, float("-inf")
+            for transition in self.mode_transitions:
+                if transition.enabled and transition.source_mode == mode:
+                    ranges[mode].append((start, transition.start_time))
+                    mode, start = transition.target_mode, transition.end_time
+            ranges[mode].append((start, float("inf")))
+        else:
+            ranges[self.mode].append((float("-inf"), float("inf")))
+        for mode, section in self.sections.items():
+            sections = [(start, end) for start, end in ranges[mode] if mode == self.mode or end > now]
+            section.on_update(sections, now)
+            if mode != self.mode:
+                self.views[mode].on_update(now)
 
     def on_resize(self, win_size):
         self.background.size = win_size
         for view in self.views.values():
             view.on_resize(win_size)
         x = win_size[0] * PLAYER_X_PCT
-        self.nowbar.points = (x, win_size[1] * MELODY_BOTTOM_PCT,
-                              x, win_size[1] * (MELODY_TOP_PCT + 0.03))
+        self.nowbar.points = (x, win_size[1] * MELODY_BOTTOM_PCT, x, win_size[1] * (MELODY_TOP_PCT + 0.03))
 
     def on_jump(self, now, duration=0.5):
         self.views[self.mode].player.on_jump(now, duration)
@@ -532,6 +646,8 @@ class GameDisplay(InstructionGroup):
 
     def set_solo_bpm(self, bpm):
         self.solo.set_bpm(bpm)
+        for transition in self.mode_transitions:
+            transition.set_bpm(bpm)
 
     def toggle_solo(self):
         self.set_solo(not self.views["melody"].solo_active)
@@ -557,7 +673,68 @@ class GameDisplay(InstructionGroup):
     def set_player_height(self, height):
         self.views["rhythm"].player.set_height(height)
 
+    def set_player_dist(self, dist):
+        self.views["rhythm"].player.set_dist(dist)
+
+    def begin_mode_transition(self):
+        transition = self.mode_transition
+        player = self.views[self.mode].player
+        transition.entry_height = (player.square.pos[1] + player.square.size[1] / 2) / Window.height
+        transition.entry_angle = player.angle
+        transition.active = True
+        self.mode_background_anim = KFAnim(
+            (transition.start_time, *SECTION_BACKGROUNDS[transition.source_mode]),
+            (transition.end_time, *SECTION_BACKGROUNDS[transition.target_mode])
+            )
+
+    def update_background(self, now):
+        if self.mode_transition.active:
+            # transition color change
+            self.background_color.rgba = self.mode_background_anim.eval(now)
+            self.background_state = "mode transition"
+            self.background_anim = None
+            return
+        state = "rhythm" if self.mode == "rhythm" else ("solo" if self.solo.is_active(now) else "melody")
+        target = SECTION_BACKGROUNDS[state]
+        if self.background_state is None:
+            self.background_color.rgba = target
+            self.background_state = state
+        elif state != self.background_state or now < self.background_time:
+            # fade between colors for graphics transition
+            # might make this longer/brighter
+            self.background_anim = KFAnim((0, *self.background_color.rgba), (self.solo.note_seconds, *target))
+            self.background_time = now
+            self.background_state = state
+        if self.background_anim is not None:
+            self.background_color.rgba = self.background_anim.eval(max(0, now - self.background_time))
+
+    def update_mode_transition(self, now):
+        transition = self.mode_transition
+        self.mode_player.color.a = self.mode_player.outline_color.a = 0
+        if not transition.active:
+            return
+        self.views[self.mode].on_update(now)
+        player = self.views[self.mode].player
+        player.color.a = player.outline_color.a = 0
+
+        if self.mode == "melody":
+            player.trail_color.a = 0
+        progress = max(0, min(1, (now - transition.start_time) / (transition.end_time - transition.start_time)))
+        progress = progress * progress * (3 - 2 * progress)
+        start_y = transition.entry_height * Window.height
+
+
+        if transition.target_mode == "rhythm":
+            target_y = height_to_ypos(transition.target_item[2]) + PLAYER_SIZE * display_scale() / 2
+        else:
+            target_y = pitch_to_ypos(transition.target_item[2], self.views["melody"].pitch_range)
+
+        self.mode_player.pulse = 0
+        self.mode_player.angle = transition.entry_angle * (1 - progress)
+        self.mode_player.set_position(Window.width * PLAYER_X_PCT, start_y + (target_y - start_y) * progress)
+
     # bars that show solo start and end
+    # i think i finally fixed the off by one
     def update_solo_bars(self, now):
         visible = (self.mode == "melody" and self.solo.timed_preview and self.solo.manual_active is None)
         width = metrics.dp(6)
@@ -565,7 +742,7 @@ class GameDisplay(InstructionGroup):
         top = Window.height * (MELODY_TOP_PCT + 0.03)
         for (color, bar), (note_shape, label), note, time in zip(
                 self.solo_bars, self.solo_note_markers,
-                (self.solo.start_note, self.solo.end_note),
+                (None, self.solo.end_note),
                 (self.solo.start_time, self.solo.end_time)):
             x = time_to_xpos(time, now)
             bar.pos = (x - width / 2, bottom)
@@ -580,14 +757,14 @@ class GameDisplay(InstructionGroup):
                 note_shape.size = (0, 0)
                 label.cpos = (-Window.width, 0)
             color.a = 1 if visible and -width / 2 < x < Window.width + width / 2 else 0
-        x = time_to_xpos(self.solo.get_transition_start(), now)
-        self.transition_bar.points = (x, bottom, x, top)
-        self.transition_label.cpos = (x + self.transition_label.rect.size[0] / 2 + metrics.dp(8),
-                                      top + metrics.dp(14))
-        self.transition_color.a = 0.5 if visible and 0 <= x <= Window.width else 0
 
     def on_update(self, now):
+        self.update_environment(now)
+        self.update_background(now)
+        self.update_mode_transition(now)
         self.update_solo_bars(now)
+        if self.mode_transition.active:
+            return
         player = self.views["melody"].player
         player.pulse = 0
         if self.mode == "melody" and self.solo.count_time is not None:
@@ -606,7 +783,6 @@ class GameDisplay(InstructionGroup):
             self.solo.on_update(now)
             if self.solo.is_active(now):
                 self.set_solo_height(self.solo.height)
-                # i think i have an off by one error here will fix later LOL
                 if self.solo.end_note is not None and self.solo.manual_active is None:
                     progress = max(0, min(1, 1 - (self.solo.get_transition_start() - now) / self.solo.note_seconds))
                     # forces solo to end on last note
@@ -772,53 +948,41 @@ class HomeScreen(Screen):
         self.title = Label(text="MIDI DASH", font_name="Inconsolata", color=TEXT_COLOR)
         self.add_widget(self.title)
 
-        minutes, seconds = divmod(round(Screen.globals.song.duration), 60)
-        # we have one level rn idk will make it more modular later
-        self.level_button = Button(
-            text=f"{Screen.globals.level_title}\n{Screen.globals.artist}\n{minutes}:{seconds:02d} | click to play level",
-            font_name="Inconsolata", background_normal="", background_down="",
-            background_color=PANEL_COLOR, color=TEXT_COLOR,
-            halign="center", valign="middle", size_hint=(None, None),
+        self.levels = (
+            # i hardcoded this too LOL will fix to make it real later
+            (Screen.globals.level_title, Screen.globals.artist, Screen.globals.annotated_song),
+            ("Megalovania", "Toby Fox", None),
+            ("Champagne Supernova", "Oasis", None),
         )
+        self.level_buttons = []
+        for idx, (title, artist, annotation) in enumerate(self.levels):
+            button = Button(
+                text=f"{title}\n{artist}", font_name="Inconsolata",
+                background_normal="", background_down="", background_disabled_normal="",
+                background_color=(1, 1, 1, 1), color=(0, 0, 0, 1),
+                disabled_color=(0, 0, 0, 1), disabled=annotation is None,
+                halign="center", valign="middle", size_hint=(None, None),
+            )
+            button.bind(on_release=lambda button, index=idx: self.play_level(index))
+            self.level_buttons.append(button)
+            self.add_widget(button)
 
-        self.level_button.bind(on_release=lambda button: self.switch_to("game"))
-        self.add_widget(self.level_button)
-
-        self.melody_button = Button(
-            text="1: Melody", font_name="Inconsolata",
-            background_normal="", background_down="", size_hint=(None, None),
-        )
-        self.rhythm_button = Button(
-            text="2: Rhythm", font_name="Inconsolata",
-            background_normal="", background_down="", size_hint=(None, None),
-        )
-        self.melody_button.bind(on_release=lambda button: self.set_mode("melody"))
-        self.rhythm_button.bind(on_release=lambda button: self.set_mode("rhythm"))
-        self.add_widget(self.melody_button)
-        self.add_widget(self.rhythm_button)
-
-        self.set_mode(Screen.globals.preview_mode)
         self.on_resize(Window.size)
 
-    def set_mode(self, mode):
-        Screen.globals.preview_mode = mode
-        for name, button, color in (
-            ("melody", self.melody_button, MELODY_COLOR),
-            ("rhythm", self.rhythm_button, RHYTHM_COLOR),
-        ):
-            selected = mode == name
-            button.background_color = (*color, 1) if selected else PANEL_COLOR
-            button.color = BG_COLOR if selected else TEXT_COLOR
-
-    def on_enter(self):
-        self.set_mode(Screen.globals.preview_mode)
+    def play_level(self, index):
+        title, artist, annotation = self.levels[index]
+        if annotation is None:
+            return
+        # hardcoded to start with rhythm but will change later to use annotation
+        Screen.globals.preview_mode = "rhythm"
+        self.switch_to("game")
 
     def on_key_down(self, keycode, modifiers):
         kc = keycode[1]
         if kc in ("enter", "numpadenter"):
-            self.switch_to("game")
-        elif kc in ("1", "2"):
-            self.set_mode("melody" if kc == "1" else "rhythm")
+            self.play_level(0)
+        elif kc in ("1", "2", "3"):
+            self.play_level(int(kc) - 1)
 
     def on_resize(self, win_size):
         w, h = win_size
@@ -839,16 +1003,13 @@ class HomeScreen(Screen):
         self.title.halign = "center"
         self.title.valign = "middle"
 
-        self.level_button.pos = (left, h * 0.47 - vertical_offset)
-        self.level_button.size = (width, h * 0.22)
-        self.level_button.text_size = self.level_button.size
-        self.level_button.font_size = min(metrics.sp(22), width / 24)
-        gap = metrics.dp(12)
-
-        for idx, button in enumerate((self.melody_button, self.rhythm_button)):
-            button.size = ((width - gap) / 2, min(metrics.dp(48), h * 0.08))
-            button.pos = (left + idx * (button.width + gap), h * 0.3 - vertical_offset)
-            button.font_size = min(metrics.sp(17), button.width / 12)
+        button_height = min(metrics.dp(120), h * 0.16)
+        gap = min(metrics.dp(12), h * 0.02)
+        for idx, button in enumerate(self.level_buttons):
+            button.pos = (left, h * 0.69 - (idx + 1) * button_height - idx * gap)
+            button.size = (width, button_height)
+            button.text_size = button.size
+            button.font_size = min(metrics.sp(22), width / 24, button_height / 4)
 
 
 # running preview thing
@@ -867,14 +1028,16 @@ class GameScreen(Screen):
         self.platforms = make_preview_platforms(self.annotated_song.drums, Window.height)
         self.obstacle_notes = make_preview_obstacles(self.annotated_song.drums)
         self.display = GameDisplay(self.rails, self.platforms, self.obstacle_notes)
+        self.mode_transition = self.display.mode_transition
 
-        # preview so itcan show the movement without actually requiring input
+        # preview so it can show the movement without actually requiring input
         self.preview = PreviewController(self.song, self.platforms, self.display)
         self.game_logic = GameController(self.song, self.platforms, self.display, max_player_height, self.pitches)
 
         # now u can choose which controller u cant to use
         self.controllers = {"melody": self.game_logic, "rhythm": self.game_logic}
         self.controller = self.controllers[self.display.mode] # u can make either mode use either controller for testing
+        self.initial_mode = self.display.mode
 
         self.canvas.add(self.display)
         self.info = topleft_label(font_size="16sp", color=TEXT_COLOR)
@@ -886,17 +1049,10 @@ class GameScreen(Screen):
             size_hint=(None, None),
         )
 
-        # home and mode switch buttons
+        # home button
         self.home_button.bind(on_release=lambda button: self.switch_to("home"))
 
         self.add_widget(self.home_button)
-        self.mode_button = Button(
-            text="Switch to rhythm [Tab]", font_name="Inconsolata", font_size=metrics.sp(16),
-            background_normal="", background_down="", background_color=PANEL_COLOR,
-            size_hint=(None, None),
-        )
-        self.mode_button.bind(on_release=lambda button: self.toggle_mode())
-        self.add_widget(self.mode_button)
 
         self.on_resize(Window.size)
 
@@ -913,6 +1069,7 @@ class GameScreen(Screen):
         self.on_update()
 
     def on_exit(self):
+        self.cancel_mode_transition()
         self.cancel_count_in()
         self.preview.solo.enabled = False
         self.preview.solo.set_input()
@@ -920,10 +1077,16 @@ class GameScreen(Screen):
         if self.audio_ctrl:
             self.audio_ctrl.stop()
 
-    def set_mode(self, mode):
+    def set_mode(self, mode, automatic=False):
         now = self.get_time()
+        if not automatic:
+            self.cancel_mode_transition()
+            self.display.environment_enabled = False
+            for transition in self.display.mode_transitions:
+                transition.done = now >= transition.start_time
+            self.initial_mode = mode
+            Screen.globals.preview_mode = mode
         self.cancel_count_in()
-        Screen.globals.preview_mode = mode
         self.display.set_mode(mode)
 
         self.controller = self.controllers[mode]
@@ -933,12 +1096,43 @@ class GameScreen(Screen):
         self.reset_controller(now)
         self.display.on_update(now)
 
-        # kinda confusing but it says rhythm if ur currently on melody so u can switch to it
-        target = "rhythm" if mode == "melody" else "melody"
-        self.mode_button.text = f"Switch to {target} [Tab]"
+    def cancel_mode_transition(self):
+        for transition in self.display.mode_transitions:
+            transition.active = False
+            transition.done = True
 
-    def toggle_mode(self):
-        self.set_mode("rhythm" if self.display.mode == "melody" else "melody")
+    def update_mode_transition(self, now):
+        # return True while a gap is active so the
+        # caller skips normal gameplay updates!!!
+        for transition in self.display.mode_transitions:
+            if not transition.enabled or transition.done:
+                continue
+            if not transition.active and self.display.mode != transition.source_mode:
+                transition.done = True
+                continue
+
+            self.mode_transition = self.display.mode_transition = transition
+            if not transition.active:
+                if now < transition.start_time:
+                    return False
+                if now >= transition.end_time:
+                    transition.done = True
+                    self.set_mode(transition.target_mode, automatic=True)
+                    continue
+                self.display.begin_mode_transition()
+
+            if now >= transition.end_time:
+                transition.active = False
+                transition.done = True
+                # switch controllers when the first new platform/rail arrives
+                self.set_mode(transition.target_mode, automatic=True)
+                if transition.target_mode == "rhythm":
+                    self.display.set_player_height(transition.target_item[2])
+                return False
+            self.display.on_update(now)
+            self.info.text = "[P] Pause"
+            return True
+        return False
 
     def reset_controller(self, now):
         if self.controller is self.preview:
@@ -965,6 +1159,12 @@ class GameScreen(Screen):
 
     def seek(self, now):
         self.cancel_count_in()
+        self.display.environment_enabled = True
+        self.display.environment_start_mode = self.display.mode
+        self.display.update_scene()
+        for transition in self.display.mode_transitions:
+            transition.reset()
+        self.mode_transition = self.display.mode_transition = self.display.mode_transitions[0]
         now = max(0, min(now, self.song.duration))
         self.clock.set_time(now)
         self.display.set_solo(None)
@@ -980,17 +1180,16 @@ class GameScreen(Screen):
 
         if kc == "escape":
             self.switch_to("home")
-        elif kc in ("1", "2"):
-            self.set_mode("melody" if kc == "1" else "rhythm")
-        elif kc == "tab":
-            self.toggle_mode()
         elif kc == "p":
             self.clock.toggle()
         elif kc == "r":
+            # restart
+            self.set_mode(self.initial_mode)
             self.seek(self.controller.get_start_time(self.display.mode))
             self.clock.start()
 
-        elif (self.preview.solo.count_time is None and not self.clock.is_paused()
+        # animation only during transition
+        elif (not self.mode_transition.active and self.preview.solo.count_time is None and not self.clock.is_paused()
               and hasattr(self.controller, "on_key_down")):
             self.controller.on_key_down(keycode, self.get_time())
 
@@ -1003,8 +1202,6 @@ class GameScreen(Screen):
         self.display.on_resize(win_size)
         self.home_button.size = (metrics.dp(90), metrics.dp(36))
         self.home_button.pos = (win_size[0] - metrics.dp(110), win_size[1] - metrics.dp(50))
-        self.mode_button.size = (metrics.dp(230), metrics.dp(36))
-        self.mode_button.pos = (win_size[0] - metrics.dp(250), metrics.dp(24))
 
     def on_update(self):
         if self.manager is None or self.manager.cur_screen is not self:
@@ -1018,6 +1215,9 @@ class GameScreen(Screen):
             self.clock.set_time(now)
         else:
             now = self.get_time()
+        # no controller action allowed during transition
+        if self.update_mode_transition(now):
+            return
         # transition between solo and not solo
         solo = self.preview.solo
         if self.controller is self.preview and solo.is_transition(now):
@@ -1027,7 +1227,7 @@ class GameScreen(Screen):
             self.display.on_update(now)
             beat = min(solo.count_beats, int(solo.count_time / solo.count_interval) + 1)
             self.info.text = (f"TRANSITION | {beat} / {solo.count_beats}\n"
-                              "[P] Pause | [Tab] Switch mode")
+                              "[P] Pause")
             return
         elif solo.count_time is not None:
             self.cancel_count_in()
@@ -1069,7 +1269,7 @@ class GameScreen(Screen):
         self.info.text = (
             f"MIDI DASH | {title}\n"
             f"{Screen.globals.level_title} - {Screen.globals.artist} | {source}\n"
-            f"[Tab] Switch mode   [1] Melody   [2] Rhythm   [P] Pause   [R] Restart\n"
+            f"[P] Pause   [R] Restart\n"
             f"{solo_help}"
             f"{status} {now:.1f} / {self.song.duration:.1f}s | "
             f"{'Full song' if self.audio_ctrl else 'Silent'}"
@@ -1104,7 +1304,7 @@ class EndScreen(Screen):
             self.switch_to("home")
 
 class MainWidget(ScreenManager):
-    def __init__(self, filepath=DEFAULT_MIDI, mode="melody", audio=True, start=None):
+    def __init__(self, filepath=DEFAULT_MIDI, mode="rhythm", audio=True, start=None):
         # esc button is used to go to home and not fully exit
         Config.set("kivy", "exit_on_escape", "0")
 
@@ -1119,6 +1319,7 @@ class MainWidget(ScreenManager):
 
     def on_key_down(self, keycode, modifiers):
         # six seven
+        # eventually will remove this
         # (testing win/lose screen LOL cus i dont have game logic on when it happens)
         if keycode[1] == "6":
             self.switch_to("win")
