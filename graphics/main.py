@@ -1053,17 +1053,10 @@ class GameScreen(Screen):
             size_hint=(None, None),
         )
 
-        # home and mode switch buttons
+        # home button
         self.home_button.bind(on_release=lambda button: self.switch_to("home"))
 
         self.add_widget(self.home_button)
-        self.mode_button = Button(
-            text="Switch to rhythm [Tab]", font_name="Inconsolata", font_size=metrics.sp(16),
-            background_normal="", background_down="", background_color=PANEL_COLOR,
-            size_hint=(None, None),
-        )
-        self.mode_button.bind(on_release=lambda button: self.toggle_mode())
-        self.add_widget(self.mode_button)
 
         self.on_resize(Window.size)
 
@@ -1107,13 +1100,6 @@ class GameScreen(Screen):
         self.reset_controller(now)
         self.display.on_update(now)
 
-        # kinda confusing but it says rhythm if ur currently on melody so u can switch to it
-        target = "rhythm" if mode == "melody" else "melody"
-        self.mode_button.text = f"Switch to {target} [Tab]"
-
-    def toggle_mode(self):
-        self.set_mode("rhythm" if self.display.mode == "melody" else "melody")
-
     def cancel_mode_transition(self):
         for transition in self.display.mode_transitions:
             transition.active = False
@@ -1148,7 +1134,7 @@ class GameScreen(Screen):
                     self.display.set_player_height(transition.target_item[2])
                 return False
             self.display.on_update(now)
-            self.info.text = f"[P] Pause | [Tab] Switch mode"
+            self.info.text = "[P] Pause"
             return True
         return False
 
@@ -1198,10 +1184,6 @@ class GameScreen(Screen):
 
         if kc == "escape":
             self.switch_to("home")
-        elif kc in ("1", "2"):
-            self.set_mode("melody" if kc == "1" else "rhythm")
-        elif kc == "tab":
-            self.toggle_mode()
         elif kc == "p":
             self.clock.toggle()
         elif kc == "r":
@@ -1224,8 +1206,6 @@ class GameScreen(Screen):
         self.display.on_resize(win_size)
         self.home_button.size = (metrics.dp(90), metrics.dp(36))
         self.home_button.pos = (win_size[0] - metrics.dp(110), win_size[1] - metrics.dp(50))
-        self.mode_button.size = (metrics.dp(230), metrics.dp(36))
-        self.mode_button.pos = (win_size[0] - metrics.dp(250), metrics.dp(24))
 
     def on_update(self):
         if self.manager is None or self.manager.cur_screen is not self:
@@ -1251,7 +1231,7 @@ class GameScreen(Screen):
             self.display.on_update(now)
             beat = min(solo.count_beats, int(solo.count_time / solo.count_interval) + 1)
             self.info.text = (f"TRANSITION | {beat} / {solo.count_beats}\n"
-                              "[P] Pause | [Tab] Switch mode")
+                              "[P] Pause")
             return
         elif solo.count_time is not None:
             self.cancel_count_in()
@@ -1293,7 +1273,7 @@ class GameScreen(Screen):
         self.info.text = (
             f"MIDI DASH | {title}\n"
             f"{Screen.globals.level_title} - {Screen.globals.artist} | {source}\n"
-            f"[Tab] Switch mode   [1] Melody   [2] Rhythm   [P] Pause   [R] Restart\n"
+            f"[P] Pause   [R] Restart\n"
             f"{solo_help}"
             f"{status} {now:.1f} / {self.song.duration:.1f}s | "
             f"{'Full song' if self.audio_ctrl else 'Silent'}"
