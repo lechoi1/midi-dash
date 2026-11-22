@@ -917,6 +917,7 @@ class AudioController:
 class Globals:
 
     def __init__(self, filepath, mode, audio, start):
+        self.score = 0
         self.song = SongData(filepath)
 
         self.annotated_song = SongAnnotatedData(filepath)
@@ -1057,6 +1058,7 @@ class GameScreen(Screen):
         self.on_resize(Window.size)
 
     def on_enter(self):
+        self.game_logic.reset_points()
         # press enter on home screen to play the selected level
         if Screen.globals.audio_enabled and self.audio_ctrl is None:
             self.audio_ctrl = AudioController(self.song, self.preview.solo)
@@ -1169,6 +1171,7 @@ class GameScreen(Screen):
         self.clock.set_time(now)
         self.display.set_solo(None)
         self.reset_controller(now)
+        self.display.on_update(now)
         if self.audio_ctrl:
             self.audio_ctrl.set_time(now)
 
@@ -1184,6 +1187,7 @@ class GameScreen(Screen):
             self.clock.toggle()
         elif kc == "r":
             # restart
+            self.game_logic.reset_points()
             self.set_mode(self.initial_mode)
             self.seek(self.controller.get_start_time(self.display.mode))
             self.clock.start()
@@ -1245,6 +1249,7 @@ class GameScreen(Screen):
             self.controller.on_update(now)
 
         if getattr(self.controller, "game_over", False):
+            Screen.globals.score = self.game_logic.points
             self.clock.stop()
             if self.audio_ctrl:
                 self.audio_ctrl.stop()
@@ -1252,6 +1257,7 @@ class GameScreen(Screen):
             return
 
         elif self.game_logic.game_win:
+            Screen.globals.score = self.game_logic.points
             self.clock.stop()
             if self.audio_ctrl:
                 self.audio_ctrl.stop()
@@ -1271,6 +1277,7 @@ class GameScreen(Screen):
             f"{Screen.globals.level_title} - {Screen.globals.artist} | {source}\n"
             f"[P] Pause   [R] Restart\n"
             f"{solo_help}"
+            f"Points: {int(self.game_logic.points)}\n"
             f"{status} {now:.1f} / {self.song.duration:.1f}s | "
             f"{'Full song' if self.audio_ctrl else 'Silent'}"
         )
@@ -1283,15 +1290,19 @@ class GameScreen(Screen):
 class EndScreen(Screen):
     def __init__(self, text, **kwargs):
         super().__init__(**kwargs)
+        self.title = text
         self.canvas.add(Color(*BG_COLOR))
         self.background = Rectangle()
         self.canvas.add(self.background)
         self.message = Label(
-            text=text, font_name="Inconsolata", font_size=metrics.sp(46),
+            text=self.title, font_name="Inconsolata", font_size=metrics.sp(46),
             color=TEXT_COLOR, halign="center", valign="middle",
         )
         self.add_widget(self.message)
         self.on_resize(Window.size)
+
+    def on_enter(self):
+        self.message.text = f"{self.title}\nScore: {int(Screen.globals.score)}"
 
     def on_resize(self, win_size):
         self.background.size = win_size
@@ -1314,7 +1325,7 @@ class MainWidget(ScreenManager):
 
         self.add_screen(self.home)
         self.add_screen(self.game)
-        self.add_screen(EndScreen("You Win!", name="win"))
+        self.add_screen(EndScreen(f"You Win!", name="win"))
         self.add_screen(EndScreen("Game Over :(", name="game_over"))
 
     def on_key_down(self, keycode, modifiers):
