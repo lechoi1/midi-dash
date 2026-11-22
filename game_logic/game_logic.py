@@ -9,8 +9,11 @@ class GameController:
         self.platform_starts = [p[0] for p in platforms]
         self.display = display
         self.mode = display.mode
+        self.points = 0
 
         # rhythm stuff
+        self.obstacles = self.display.views["rhythm"].obstacles
+        self.o_starts = [o.note[0] for o in self.obstacles]
         self.base_gravity = -3000
         self.get_ceiling = get_ceiling
         self.max_hop_dur = 0.7
@@ -30,6 +33,9 @@ class GameController:
         self.fly_duration = 0.8
 
         self.reset_state()
+
+    def reset_points(self):
+        self.points = 0
 
     def reset_state(self):
         self.idx_rhy = 0
@@ -91,6 +97,7 @@ class GameController:
         time, exp_dir, new_pitch = self.pitch_changes[self.idx_mel]
         if abs(now - time) <= self.slop_window and act_dir == exp_dir:
             self.idx_mel += 1
+            self.points += (1 - abs(now - time)/self.slop_window) * 100
             self.pitch = new_pitch
             self.display.set_player_pitch(self.pitch)
             return
@@ -115,9 +122,13 @@ class GameController:
         is_gap_jump = (self.idx_rhy < len(self.platforms) - 1) and (time_to_end <= self.gap_window)
 
         if is_gap_jump:
+            self.points += (1 - abs(now - end)/self.gap_window) * 100
             self.jump_target_idx = self.idx_rhy + 1
             duration = self.platforms[self.jump_target_idx][0] - now
         else:
+            i = bisect_right(self.o_starts, now)
+            if abs(self.o_starts[i] - now) <= self.slop_window:
+                self.points += (1 - abs(now - self.o_starts[i])/self.slop_window) * 100
             self.jump_target_idx = self.idx_rhy
             duration = min(time_to_end - self.landing_window, self.max_hop_dur)
 
@@ -163,8 +174,7 @@ class GameController:
         center = Vector(bottom_left[0] + side/2, bottom_left[1] + side/2)
         self.player_collide_bounds = Poly.from_box(center, side, side)
 
-        obstacles = self.display.views["rhythm"].obstacles
-        for o in obstacles:
+        for o in self.obstacles:
             points = o.shape.points
             vect_points = []
             for i in range(0, len(points)//2, 2):
@@ -205,7 +215,7 @@ class GameController:
             if self.in_flight:
                 frac = min(1, (now - self.fly_time) / self.fly_duration)
                 low, high = self.display.views["melody"].pitch_range
-                self.display.set_player_pitch(self.pitch + self.fly_dir * 2 * (high - low) * frac ** 2, False)
+                self.display.set_player_pitch(self.pitch + self.fly_dir * 2 * (high - low) * frac ** 2)
                 self.game_over = frac >= 1
                 return
 
