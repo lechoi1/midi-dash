@@ -13,7 +13,7 @@ MAX_HEIGHT = 0.9
 
 # configurable parameters
 MIN_LENGTH_IN_TICKS = 100
-MAX_LENGTH_IN_TICKS = 500
+MAX_LENGTH_IN_TICKS = 300
 MIN_DIST_SCALE = 50
 MIN_DIST = 100
 MAX_PITCH_DIFF = 7
@@ -28,8 +28,9 @@ PLATFORM_SUBDIV = 1 # rounds to nearest beat
 OBSTACLE_SUBDIV = 1 # rounds to nearest beat
 
 # uses different channel for each type of object
-# currently, only uses channel 0 because only platform
-# uses new pitch for percent of height to make platform height
+# channel 0: regular stuff
+# channel 1: obstacles
+# channel 2: when switch between melody and rhythm
 class Annotation:
     def __init__(self, filepath):
         self.file = Path(filepath)
@@ -70,6 +71,16 @@ class Annotation:
                 return idx
         return None
 
+
+    def add_switch(self, notes):
+        # add switches between melody and rhythm
+        # (start, end, pitch, velocity, channel)
+        notes.append([0, 13542, 0, 0, 2])
+        notes.append([0, 20000, 0, 0, 2])
+        notes.append([0, 40000, 0, 0, 2])
+        notes.sort()
+
+
     def find_intervals(self, track_idx):
         events = []
         curr_track = self.old_midi.tracks[track_idx]
@@ -109,6 +120,7 @@ class Annotation:
             for start, velocity in starts:
                 if now > start:
                     notes.append([start, now, pitch, velocity, channel])
+        self.add_switch(notes)
         return notes # list of (start, end, pitch, velocity, channel)
 
     # generates random length between MIN_LENGTH_IN_TICKS and MAX_LENGTH_IN_TICKS
@@ -124,43 +136,56 @@ class Annotation:
     def merge_overlapping(self, track_idx):
         overlapping = self.find_intervals(track_idx)
         res = [] # returns (start, end, pitch, velocity, channel) for non-overlapping picking highest pitch for each
+        switch = [] # has switches
         for start, end, pitch, velocity, channel in overlapping:
-            last_pitch = None if not res else res[-1][2]
-            if last_pitch is not None and abs(pitch - last_pitch) >= MAX_PITCH_DIFF:
-                pitch = last_pitch + MAX_PITCH_DIFF if pitch >= last_pitch else last_pitch - MAX_PITCH_DIFF
+            if channel != 2: # not the switch section channel
+                last_pitch = None if not res else res[-1][2]
+                if last_pitch is not None and abs(pitch - last_pitch) >= MAX_PITCH_DIFF:
+                    pitch = last_pitch + MAX_PITCH_DIFF if pitch >= last_pitch else last_pitch - MAX_PITCH_DIFF
 
-            min_dist = max(MIN_DIST_SCALE * abs(pitch - last_pitch), MIN_DIST) if last_pitch is not None else MIN_DIST
-            if not res or start >= res[-1][1] + min_dist:
-                new_end = min(self.last_time, max(end, start + self.find_length()))
-                new_end = self.quantize(new_end, self.platform_size)
-                if new_end > start:
-                    res.append([start, new_end, pitch, 1, 0]) # channel 0 represents that just platform
-            else: # overlaps
-                new_start = min(self.last_time, res[-1][1] + min_dist) # new start is old end
-                new_end = min(self.last_time, max(end, new_start + self.find_length()))
-                new_end = self.quantize(new_end, self.platform_size)
-                if new_start < new_end:
-                    res.append([new_start, new_end, pitch, 1, 0]) # channel 0 represents that just platform
+                min_dist = max(MIN_DIST_SCALE * abs(pitch - last_pitch), MIN_DIST) if last_pitch is not None else MIN_DIST
+                if not res or start >= res[-1][1] + min_dist:
+                    new_end = min(self.last_time, max(end, start + self.find_length()))
+                    new_end = self.quantize(new_end, self.platform_size)
+                    if new_end > start:
+                        res.append([start, new_end, pitch, 1, 0]) # channel 0 represents that just platform
+                else: # overlaps
+                    new_start = min(self.last_time, res[-1][1] + min_dist) # new start is old end
+                    new_end = min(self.last_time, max(end, new_start + self.find_length()))
+                    new_end = self.quantize(new_end, self.platform_size)
+                    if new_start < new_end:
+                        res.append([new_start, new_end, pitch, 1, 0]) # channel 0 represents that just platform
+            else:
+                switch.append([start, end, pitch, velocity, channel])
 
 
+        res.extend(switch)
+        res.sort()
         return res
 
 
     def combine_obstacles(self, track_idx):
         intervals = self.merge_overlapping(track_idx)
         res = []
+        switch = []
         for start, end, pitch, num_occur, channel in intervals:
-            if not res or pitch != res[-1][2]:
-                res.append([start, end, pitch, num_occur, channel])
+            if channel != 2:
+                if not res or pitch != res[-1][2]:
+                    res.append([start, end, pitch, num_occur, channel])
+                else:
+                    res[-1][3] += 1 # increase number of occurrences
+                    res[-1][1] = max(res[-1][1], end)
             else:
-                res[-1][3] += 1 # increase number of occurrences
-                res[-1][1] = max(res[-1][1], end)
+                switch.append([start, end, pitch, num_occur, channel])
+
+        res.extend(switch)
+        res.sort()
         return res
 
     def generate_obstacles(self, track_idx):
         intervals = self.combine_obstacles(track_idx)
         for interval in intervals:
-            if interval[3] >= NUM_COMBINE_OBSTACLE:
+            if interval[3] >= NUM_COMBINE_OBSTACLE and interval[4] != 2:
                 interval[4] = 1 # register as obstacle
         return intervals
 
@@ -186,7 +211,8 @@ class Annotation:
             new_pos = int(self.find_y_pos(pitch) * 10)
             num_spikes = self.find_number_obstacles()
             mid = (start + end) // 2
-            on_message = Message('note_on', note=pitch, velocity=new_pos, time=start - last_time, channel=0)
+            new_channel = 0 if channel != 2 else 2
+            on_message = Message('note_on', note=pitch, velocity=new_pos, time=start - last_time, channel=new_channel)
             new_track.append(on_message)
             if channel == 1:
                 for ind in range(num_spikes):
@@ -196,8 +222,8 @@ class Annotation:
                     obstacle_off = Message('note_off', note=pitch, velocity=new_pos, time=SPIKE_LENGTH, channel=1)
                     new_track.append(obstacle_off)
 
-            end_time = end - start if channel == 0 else end - (self.quantize(mid, self.obstacle_size) + num_spikes * SPIKE_LENGTH)
-            off_message = Message('note_off', note=pitch, velocity=new_pos, time= end_time, channel=0)
+            end_time = end - start if channel != 1 else end - (self.quantize(mid, self.obstacle_size) + num_spikes * SPIKE_LENGTH)
+            off_message = Message('note_off', note=pitch, velocity=new_pos, time= end_time, channel=new_channel)
             new_track.append(off_message)
 
             last_time = end
