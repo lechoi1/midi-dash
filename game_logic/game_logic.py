@@ -99,7 +99,7 @@ class GameController:
             self.idx_mel += 1
             self.points += (1 - abs(now - time)/self.slop_window) * 100
             self.pitch = new_pitch
-            self.display.set_player_pitch(self.pitch)
+            self.display.on_note_change(self.pitch, now)
             return
 
         self.eject(act_dir, now)
