@@ -12,8 +12,6 @@ MAX_HEIGHT = 0.9
 
 
 # configurable parameters
-MIN_LENGTH_IN_TICKS = 100
-MAX_LENGTH_IN_TICKS = 300
 MIN_DIST_SCALE = 50
 MIN_DIST = 100
 MAX_PITCH_DIFF = 7
@@ -32,13 +30,17 @@ OBSTACLE_SUBDIV = 1 # rounds to nearest beat
 # channel 1: obstacles
 # channel 2: when switch between melody and rhythm
 class Annotation:
-    def __init__(self, filepath):
+    def __init__(self, filepath, mode):
         self.file = Path(filepath)
         self.old_midi = MidiFile(self.file) # converts file to MIDI
         self.ticks_per_beat = self.old_midi.ticks_per_beat
         self.platform_size = self.ticks_per_beat / PLATFORM_SUBDIV
         self.obstacle_size = self.ticks_per_beat / OBSTACLE_SUBDIV
         self.last_time = 0
+
+        self.mode = mode
+        self.min_length_in_ticks = {1: 200, 2: 150, 3:100}
+        self.max_length_in_ticks = {1: 400, 2: 350, 3: 200}
 
         for track in self.old_midi.tracks:
             curr_track_time = 0
@@ -123,9 +125,9 @@ class Annotation:
         self.add_switch(notes)
         return notes # list of (start, end, pitch, velocity, channel)
 
-    # generates random length between MIN_LENGTH_IN_TICKS and MAX_LENGTH_IN_TICKS
+    # generates random length between min_length and max_length
     def find_length(self):
-        return random.randint(MIN_LENGTH_IN_TICKS, MAX_LENGTH_IN_TICKS)
+        return random.randint(self.min_length_in_ticks[self.mode], self.max_length_in_ticks[self.mode])
 
     def quantize(self, time, size):
         return int(round(time / size) * size)

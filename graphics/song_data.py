@@ -91,7 +91,7 @@ class SongData:
 class SongAnnotatedData:
     def __init__(self, filepath=DEFAULT_MIDI):
         self.filepath = filepath
-        self.annotation = Annotation(filepath)
+        self.annotation = Annotation(filepath, mode = 1) # currently easy level, 1 = easy, 2 = med, 3 = hard
 
 
         old_drum_track = self.annotation.find_index("bass")
