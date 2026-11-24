@@ -84,7 +84,8 @@ class Annotation:
         notes.append([0, 13542, 0, 0, 2])
         notes.append([0, 20000, 0, 0, 2])
         notes.append([0, 30000, 0, 0, 2])
-        notes.append([0, 38000, 0, 0, 2])
+        last_switch = 80000 if self.file.name == "megalovania_by_fakt13.mid" else 38000
+        notes.append([0, last_switch, 0, 0, 2])
         notes.sort()
 
 

@@ -49,11 +49,11 @@ SECTION_BACKGROUNDS = {
     "solo": get_color_from_hex("#42351b"),
 }
 
-# i hardcoded this too LOL will fix to make it real later
+# i hardcoded this
 LEVELS = (
-    {"title": "Wouldn't It Be Nice", "artist": "The Beach Boys", "midi": DEFAULT_MIDI.parent / "wouldnt_it_be_nice2-F183-beach_boys.mid", "ready": True},
-    {"title": "Megalovania", "artist": "Toby Fox", "midi": DEFAULT_MIDI.parent / "megalovania_by_fakt13.mid", "ready": True},
-    {"title": "Champagne Supernova", "artist": "Oasis", "midi": DEFAULT_MIDI.parent / "oasis-chamagne_supernova.mid", "ready": True},
+    {"title": "Wouldn't It Be Nice", "artist": "The Beach Boys", "midi": DEFAULT_MIDI.parent / "wouldnt_it_be_nice2-F183-beach_boys.mid", "ready": True, "solo": (40.0, 50.0)},
+    {"title": "Megalovania", "artist": "Toby Fox", "midi": DEFAULT_MIDI.parent / "megalovania_by_fakt13.mid", "ready": True, "solo": (20.0, 32.1)},
+    {"title": "Champagne Supernova", "artist": "Oasis", "midi": DEFAULT_MIDI.parent / "oasis-chamagne_supernova.mid", "ready": True, "solo": (100.0, 114.0)},
 )
 DIFFICULTIES = ("Easy", "Medium", "Hard")
 
@@ -506,7 +506,7 @@ class SectionDisplay(InstructionGroup):
 # can also set things like position etc, set player height is useful for jump
 # as well as changing the duration of the spin in on_jump
 class GameDisplay(InstructionGroup):
-    def __init__(self, rails, platforms, switch_times, obstacle_notes=()):
+    def __init__(self, rails, platforms, switch_times, obstacle_notes=(), solo_times=None):
         super().__init__()
         self.background_color = Color(*BG_COLOR)
         self.add(self.background_color)
@@ -537,10 +537,9 @@ class GameDisplay(InstructionGroup):
             curr_items = platforms if curr_mode == "melody" else rails
             next_mode = "rhythm" if curr_mode == "melody" else "melody"
             self.mode_transitions.append(ModeTransitionPreview(curr_items, self.solo.bpm, curr_mode, next_mode, end))
-            if curr_mode == "melody" and not did_solo: # append a solo part
-                start_solo = int(start + (end - start) / 4)
-                end_solo = int(end - (end - start) / 4)
-                self.solo_transition = ModeTransitionPreview(rails, self.solo.bpm, "melody", "solo", target_time=40, start_time=30)
+            if curr_mode == "melody" and not did_solo and solo_times is not None: # append a solo part
+                start_solo, end_solo = solo_times
+                self.solo_transition = ModeTransitionPreview(rails, self.solo.bpm, "melody", "solo", target_time=end_solo, start_time=start_solo)
                 self.solo.set_notes(self.solo_transition.start_item, self.solo_transition.target_item)
                 self.solo.timed_preview = True
                 did_solo = True
@@ -670,7 +669,8 @@ class GameDisplay(InstructionGroup):
 
     def set_solo_bpm(self, bpm):
         self.solo.set_bpm(bpm)
-        self.solo_transition.set_bpm(bpm)
+        if self.solo_transition is not None:
+            self.solo_transition.set_bpm(bpm)
         for transition in self.mode_transitions:
             transition.set_bpm(bpm)
 
@@ -767,7 +767,7 @@ class GameDisplay(InstructionGroup):
         top = Window.height * (MELODY_TOP_PCT + 0.03)
         for (color, bar), (note_shape, label), note, time in zip(
                 self.solo_bars, self.solo_note_markers,
-                (None, self.solo.end_note),
+                (None, None),
                 (self.solo.start_time, self.solo.end_time)):
             x = time_to_xpos(time, now)
             bar.pos = (x - width / 2, bottom)
@@ -1141,7 +1141,9 @@ class GameScreen(Screen):
         self.platforms = make_preview_platforms(self.annotated_song.drums, Window.height)
         self.obstacle_notes = make_preview_obstacles(self.annotated_song.drums)
         self.switch_notes = make_preview_switch(self.annotated_song.drums)
-        self.display = GameDisplay(self.rails, self.platforms, self.switch_notes, self.obstacle_notes)
+        level = LEVELS[Screen.globals.selected_level]
+        self.display = GameDisplay(self.rails, self.platforms, self.switch_notes, self.obstacle_notes,
+                                   solo_times=level["solo"])
         self.mode_transition = self.display.mode_transition
 
         # preview so it can show the movement without actually requiring input
