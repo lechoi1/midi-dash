@@ -220,7 +220,7 @@ class Annotation:
             on_message = Message('note_on', note=pitch, velocity=new_pos, time=start - last_time, channel=new_channel)
             new_track.append(on_message)
             end_time = end - (self.quantize(mid, self.obstacle_size) + num_spikes * self.spike_length)
-            if channel == 1 and end_time >= (end - start) / 5:
+            if channel == 1 and end_time >= (end - start) / 3:
                 for ind in range(num_spikes):
                     time_on = self.quantize(mid, self.obstacle_size) if ind == 0 else start
                     obstacle_on = Message('note_on', note=pitch, velocity=new_pos, time=time_on - start, channel=1)
