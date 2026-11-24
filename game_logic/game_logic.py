@@ -110,6 +110,12 @@ class GameController:
         self.fly_dir = dir
         self.display.on_jump(now)
 
+    def check_section_end(self, now):
+        if (self.mode == "melody" and not self.in_flight and self.idx_mel is not None and self.idx_mel < len(self.pitch_changes)):
+            time, exp_dir, _ = self.pitch_changes[self.idx_mel]
+            if time <= now:
+                self.eject(exp_dir, now)
+
     def try_jump(self, now):
         if self.is_falling:
             if now - self.fall_time > self.slop_window:
@@ -220,7 +226,7 @@ class GameController:
                 return
 
             if self.idx_mel is None:
-                self.idx_mel = max(0, bisect_right(self.change_times, now + self.slop_window))
+                self.idx_mel = bisect_right(self.change_times, now + self.slop_window)
                 self.pitch = self.pitch_changes[self.idx_mel - 1][2] if self.idx_mel else self.pitches[0][2]
                 self.display.set_player_pitch(self.pitch)
 
