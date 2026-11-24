@@ -11,6 +11,7 @@ from kivy.graphics import Color, Line, Rectangle, Triangle, PushMatrix, PopMatri
 from kivy.utils import get_color_from_hex
 from kivy.uix.button import Button
 from kivy.uix.label import Label
+from bisect import bisect_left
 
 from game_logic.game_logic import GameController
 
@@ -47,6 +48,14 @@ SECTION_BACKGROUNDS = {
     "rhythm": get_color_from_hex("#293b1d"),
     "solo": get_color_from_hex("#42351b"),
 }
+
+# i hardcoded this too LOL will fix to make it real later
+LEVELS = (
+    {"title": "Wouldn't It Be Nice", "artist": "The Beach Boys", "midi": DEFAULT_MIDI.parent / "wouldnt_it_be_nice2-F183-beach_boys.mid", "ready": True},
+    {"title": "Megalovania", "artist": "Toby Fox", "midi": DEFAULT_MIDI.parent / "megalovania_by_fakt13.mid", "ready": True},
+    {"title": "Champagne Supernova", "artist": "Oasis", "midi": DEFAULT_MIDI.parent / "oasis-chamagne_supernova.mid", "ready": True},
+)
+DIFFICULTIES = ("Easy", "Medium", "Hard")
 
 def time_to_xpos(note_time, now):
     return Window.width * PLAYER_X_PCT + (note_time - now) * Window.width * 0.7 / TIME_SPAN
@@ -266,7 +275,6 @@ class MelodyDisplay(InstructionGroup):
         # and/or delete super high notes
         pitches = [rail[2] for rail in rails]
         self.pitch_range = (min(pitches), max(pitches)) if pitches else (48, 72)
-        # if solo is active then u shouldnt diplay melody
         self.solo_active = False
         self.sections = [(float("-inf"), float("inf"))]
         self.grid = InstructionGroup()
@@ -288,8 +296,6 @@ class MelodyDisplay(InstructionGroup):
         self.grid.clear()
         self.grid_lines.clear()
         self.grid_labels.clear()
-        if self.solo_active:
-            return
         low, high = self.pitch_range
         for pitch in range(low, high + 1):
             y = pitch_to_ypos(pitch, self.pitch_range)
@@ -308,11 +314,7 @@ class MelodyDisplay(InstructionGroup):
 
     # new solo stuff
     def set_solo(self, active):
-        if active != self.solo_active:
-            self.solo_active = active
-            self.terrain.clear()
-            self.visible.clear()
-            self.on_resize(Window.size)
+        self.solo_active = active
 
     def on_update(self, now):
         for start, end, y, line in self.grid_lines:
@@ -323,10 +325,6 @@ class MelodyDisplay(InstructionGroup):
                              for start, end in self.sections)
         for color in self.grid_labels:
             color.a = 1 if labels_visible else 0
-        if self.solo_active:
-            # only player for solo (not rails etc)
-            self.player.on_update(now)
-            return
         # update rails and check visibility
         for rail in self.rails:
             visible = rail.on_update(now)
@@ -527,6 +525,11 @@ class GameDisplay(InstructionGroup):
         self.solo = SoloPreview()
         self.solo.enabled = True
 
+        # later need to add this to akshaya annotations for when solo starts and ends
+        # eventually need like real annotations instead of my hardcode
+        self.solo_transition = ModeTransitionPreview(rails, self.solo.bpm, "melody", "solo", target_time=48.0, start_time=40.0)
+        self.solo.set_notes(self.solo_transition.start_item, self.solo_transition.target_item)
+        self.solo.timed_preview = True
 
         curr_mode = "rhythm"
         self.mode_transitions = []
@@ -605,6 +608,18 @@ class GameDisplay(InstructionGroup):
             ranges[mode].append((start, float("inf")))
         else:
             ranges[self.mode].append((float("-inf"), float("inf")))
+        if self.solo.manual_active is True:
+            ranges["melody"] = []
+        elif self.solo.timed_preview and self.solo.manual_active is None:
+            melody_sections = []
+            for start, end in ranges["melody"]:
+                before = min(end, self.solo.start_time)
+                after = max(start, self.solo.end_time)
+                if start < before:
+                    melody_sections.append((start, before))
+                if after < end:
+                    melody_sections.append((after, end))
+            ranges["melody"] = melody_sections
         for mode, section in self.sections.items():
             sections = [(start, end) for start, end in ranges[mode] if mode == self.mode or end > now]
             section.on_update(sections, now)
@@ -650,6 +665,7 @@ class GameDisplay(InstructionGroup):
 
     def set_solo_bpm(self, bpm):
         self.solo.set_bpm(bpm)
+        self.solo_transition.set_bpm(bpm)
         for transition in self.mode_transitions:
             transition.set_bpm(bpm)
 
@@ -836,6 +852,14 @@ class AudioController:
         self.output_latency = self.audio.stream.get_output_latency()
         self.set_time(0)
 
+    def set_song(self, song, solo):
+        self.stop()
+        if self.solo is not None and self.solo.arpeg is not None:
+            self.solo.arpeg.stop()
+        self.song, self.solo = song, solo
+        self.tempo_map = SimpleTempoMap(solo.bpm)
+        self.set_time(0)
+
     def send_message(self, msg):
         if msg.type == "note_on" and msg.velocity > 0:
             self.synth.noteon(msg.channel, msg.note, msg.velocity)
@@ -922,6 +946,8 @@ class Globals:
 
     def __init__(self, filepath, mode, audio, start):
         self.score = 0
+        self.selected_level = 0
+        self.difficulty = 1
         self.song = SongData(filepath)
 
         self.annotated_song = SongAnnotatedData(filepath)
@@ -931,63 +957,58 @@ class Globals:
         self.start = start
 
         # holy hardcode
-        if self.song.filepath.resolve() == DEFAULT_MIDI.resolve():
-            self.level_title = "Wouldn't It Be Nice"
-            self.artist = "The Beach Boys"
+        level = next((level for level in LEVELS
+                      if level["midi"].resolve() == self.song.filepath.resolve()), None)
+        if level is not None:
+            self.selected_level = LEVELS.index(level)
+            self.level_title = level["title"]
+            self.artist = level["artist"]
         else:
             # idk for other level
             self.level_title = self.song.filepath.stem.replace("_", " ")
             self.artist = "MIDI level"
 
+    def load_level(self):
+        level = LEVELS[self.selected_level]
+        if not level["ready"]:
+            return False
+        song = SongData(level["midi"])
+        annotated_song = SongAnnotatedData(level["midi"], difficulty=self.difficulty)
+        self.song, self.annotated_song = song, annotated_song
+        self.level_title, self.artist = level["title"], level["artist"]
+        self.score = 0
+        # hardcoded to start with rhythm but will change later to use annotation
+        self.preview_mode = "rhythm"
+        return True
+
 
 # class7 ui stuff
-class HomeScreen(Screen):
-    def __init__(self, **kwargs):
-
+# home screen and level r like basically same layout #reducereuserecycle
+class MenuScreen(Screen):
+    def __init__(self, title, options, on_select, **kwargs):
         super().__init__(always_update=False, **kwargs)
 
         self.canvas.add(Color(*BG_COLOR))
         self.background = Rectangle()
         self.canvas.add(self.background)
 
-        self.title = Label(text="MIDI DASH", font_name="Inconsolata", color=TEXT_COLOR)
+        self.title = Label(text=title, font_name="Inconsolata", color=TEXT_COLOR)
         self.add_widget(self.title)
 
-        self.levels = (
-            # i hardcoded this too LOL will fix to make it real later
-            (Screen.globals.level_title, Screen.globals.artist, Screen.globals.annotated_song),
-            ("Megalovania", "Toby Fox", None),
-            ("Champagne Supernova", "Oasis", None),
-        )
         self.level_buttons = []
-        for idx, (title, artist, annotation) in enumerate(self.levels):
+        for idx, (text, enabled) in enumerate(options):
             button = Button(
-                text=f"{title}\n{artist}", font_name="Inconsolata",
+                text=text, font_name="Inconsolata",
                 background_normal="", background_down="", background_disabled_normal="",
                 background_color=(1, 1, 1, 1), color=(0, 0, 0, 1),
-                disabled_color=(0, 0, 0, 1), disabled=annotation is None,
+                disabled_color=(0, 0, 0, 1), disabled=not enabled,
                 halign="center", valign="middle", size_hint=(None, None),
             )
-            button.bind(on_release=lambda button, index=idx: self.play_level(index))
+            button.bind(on_release=lambda button, index=idx: on_select(index))
             self.level_buttons.append(button)
             self.add_widget(button)
 
         self.on_resize(Window.size)
-
-    def play_level(self, index):
-        title, artist, annotation = self.levels[index]
-        if annotation is None:
-            return
-        # hardcoded to start with rhythm but will change later to use annotation
-        Screen.globals.preview_mode = "rhythm"
-        self.switch_to("game")
-
-    def on_key_down(self, keycode, modifiers):
-        kc = keycode[1]
-        if kc in ("enter", "numpadenter"):
-            self.play_level(0)
-        elif kc in ("1", "2", "3"):
-            self.play_level(int(kc) - 1)
 
     def on_resize(self, win_size):
         w, h = win_size
@@ -1017,15 +1038,97 @@ class HomeScreen(Screen):
             button.font_size = min(metrics.sp(22), width / 24, button_height / 4)
 
 
+class HomeScreen(MenuScreen):
+    def __init__(self, **kwargs):
+        options = [(f"{level['title']}\n{level['artist']}", True) for level in LEVELS]
+        super().__init__("MIDI DASH", options, self.select_song, **kwargs)
+
+    def select_song(self, index):
+        Screen.globals.selected_level = index
+        self.switch_to("level_select")
+
+    def on_key_down(self, keycode, modifiers):
+        if self.manager is None or self.manager.cur_screen is not self:
+            return
+        kc = keycode[1]
+        if kc in ("enter", "numpadenter"):
+            self.select_song(Screen.globals.selected_level)
+        elif kc in ("1", "2", "3"):
+            self.select_song(int(kc) - 1)
+
+
+class LevelSelectScreen(MenuScreen):
+    def __init__(self, **kwargs):
+        options = [(name, True) for name in DIFFICULTIES]
+        super().__init__("SELECT DIFFICULTY", options, self.select_difficulty, **kwargs)
+        self.footer = Label(font_name="Inconsolata", color=TEXT_COLOR, halign="center", valign="middle")
+        self.add_widget(self.footer)
+        self.on_resize(Window.size)
+
+    def on_enter(self):
+        self.manager.starting_level = False
+        self.select_difficulty(Screen.globals.difficulty - 1)
+
+    def select_difficulty(self, index):
+        Screen.globals.difficulty = index + 1
+        for idx, button in enumerate(self.level_buttons):
+            button.text = DIFFICULTIES[idx] + (" [selected]" if idx == index else "")
+        level = LEVELS[Screen.globals.selected_level]
+        self.footer.text = f"{level['title']}\nReady — press Enter to start\n[Esc] Back to songs"
+
+    def on_key_down(self, keycode, modifiers):
+        if self.manager is None or self.manager.cur_screen is not self:
+            return
+        kc = keycode[1]
+        if kc == "escape":
+            self.switch_to("home")
+        elif kc in ("enter", "numpadenter"):
+            self.manager.start_level()
+        elif kc in ("1", "2", "3"):
+            self.select_difficulty(int(kc) - 1)
+
+    def on_resize(self, win_size):
+        super().on_resize(win_size)
+        if hasattr(self, "footer"):
+            w, h = win_size
+            self.footer.size = (min(w * 0.8, metrics.dp(700)), h * 0.12)
+            self.footer.center = (w / 2, h * 0.1)
+            self.footer.text_size = self.footer.size
+            self.footer.font_size = min(metrics.sp(16), self.footer.width / 36)
+
+
 # running preview thing
 class GameScreen(Screen):
     def __init__(self, **kwargs):
 
         super().__init__(always_update=True, **kwargs)
-        self.song = Screen.globals.song
-        self.annotated_song = Screen.globals.annotated_song
         self.clock = Clock()
         self.clock.stop()
+        self.info = topleft_label(font_size="16sp", color=TEXT_COLOR)
+        self.add_widget(self.info)
+        self.audio_ctrl = None
+        self.home_button = Button(
+            text="Home", font_name="Inconsolata", font_size=metrics.sp(16),
+            background_normal="", background_down="", background_color=PANEL_COLOR,
+            size_hint=(None, None),
+        )
+
+        # home button
+        self.home_button.bind(on_release=lambda button: self.switch_to("home"))
+
+        self.add_widget(self.home_button)
+
+        self.load_level()
+        self.on_resize(Window.size)
+
+    def load_level(self):
+        self.clock.stop()
+        if self.audio_ctrl:
+            self.audio_ctrl.stop()
+        if hasattr(self, "display"):
+            self.canvas.remove(self.display)
+        self.song = Screen.globals.song
+        self.annotated_song = Screen.globals.annotated_song
         self.pitches = self.song.bass
 
         # converts stuff to these
@@ -1044,29 +1147,15 @@ class GameScreen(Screen):
         self.controllers = {"melody": self.game_logic, "rhythm": self.game_logic}
         self.controller = self.controllers[self.display.mode] # u can make either mode use either controller for testing
         self.initial_mode = self.display.mode
-
-        self.canvas.add(self.display)
-        self.info = topleft_label(font_size="16sp", color=TEXT_COLOR)
-        self.add_widget(self.info)
-        self.audio_ctrl = None
-        self.home_button = Button(
-            text="Home", font_name="Inconsolata", font_size=metrics.sp(16),
-            background_normal="", background_down="", background_color=PANEL_COLOR,
-            size_hint=(None, None),
-        )
-
-        # home button
-        self.home_button.bind(on_release=lambda button: self.switch_to("home"))
-
-        self.add_widget(self.home_button)
-
-        self.on_resize(Window.size)
+        self.canvas.insert(0, self.display)
+        if self.audio_ctrl:
+            self.audio_ctrl.set_song(self.song, self.display.solo)
 
     def on_enter(self):
         self.game_logic.reset_points()
         # press enter on home screen to play the selected level
         if Screen.globals.audio_enabled and self.audio_ctrl is None:
-            self.audio_ctrl = AudioController(self.song, self.preview.solo)
+            self.audio_ctrl = AudioController(self.song, self.display.solo)
         self.set_mode(Screen.globals.preview_mode)
         self.seek(self.controller.get_start_time(self.display.mode))
         if Screen.globals.start is not None:
@@ -1078,8 +1167,8 @@ class GameScreen(Screen):
     def on_exit(self):
         self.cancel_mode_transition()
         self.cancel_count_in()
-        self.preview.solo.enabled = False
-        self.preview.solo.set_input()
+        self.display.solo.enabled = False
+        self.display.solo.set_input()
         self.clock.stop()
         if self.audio_ctrl:
             self.audio_ctrl.stop()
@@ -1098,7 +1187,6 @@ class GameScreen(Screen):
 
         self.controller = self.controllers[mode]
 
-        self.preview.solo.timed_preview = self.controller is self.preview
         self.display.set_solo(None)
         self.reset_controller(now)
         self.display.on_update(now)
@@ -1146,18 +1234,22 @@ class GameScreen(Screen):
             self.controller.reset(now)
         else:
             self.controller.reset()
+            solo = self.display.solo
+            if self.display.mode == "melody" and solo.is_active(now):
+                idx = max(0, bisect_left([note[0] for note in self.pitches], solo.start_time) - 1)
+                self.display.set_player_pitch(self.pitches[idx][2])
 
     # count in
     def start_count_in(self):
-        solo = self.preview.solo
+        solo = self.display.solo
         solo.set_input()
         solo.noteoff()
         solo.count_time = max(0, self.get_time() - solo.get_transition_start())
 
     def cancel_count_in(self):
-        if self.preview.solo.count_time is None:
+        if self.display.solo.count_time is None:
             return False
-        self.preview.solo.count_time = None
+        self.display.solo.count_time = None
         return True
 
     def get_time(self):
@@ -1173,6 +1265,7 @@ class GameScreen(Screen):
             transition.reset()
         self.mode_transition = self.display.mode_transition = self.display.mode_transitions[0]
         now = max(0, min(now, self.song.duration))
+        self.display.solo.reset(now)
         self.clock.set_time(now)
         self.display.set_solo(None)
         self.reset_controller(now)
@@ -1198,11 +1291,23 @@ class GameScreen(Screen):
             self.clock.start()
 
         # animation only during transition
-        elif (not self.mode_transition.active and self.preview.solo.count_time is None and not self.clock.is_paused()
+        elif (not self.mode_transition.active and self.display.solo.count_time is None and not self.clock.is_paused()
               and hasattr(self.controller, "on_key_down")):
-            self.controller.on_key_down(keycode, self.get_time())
+            solo = self.display.solo
+            if self.display.mode == "melody" and solo.is_active(self.get_time()):
+                if kc == "w":
+                    self.display.set_solo_input(up=True, down=solo.down)
+                elif kc == "s":
+                    self.display.set_solo_input(up=solo.up, down=True)
+            else:
+                self.controller.on_key_down(keycode, self.get_time())
 
     def on_key_up(self, keycode):
+        solo = self.display.solo
+        if keycode[1] == "w":
+            self.display.set_solo_input(up=False, down=solo.down)
+        elif keycode[1] == "s":
+            self.display.set_solo_input(up=solo.up, down=False)
         if hasattr(self.controller, "on_key_up"):
             self.controller.on_key_up(keycode)
 
@@ -1228,8 +1333,8 @@ class GameScreen(Screen):
         if self.update_mode_transition(now):
             return
         # transition between solo and not solo
-        solo = self.preview.solo
-        if self.controller is self.preview and solo.is_transition(now):
+        solo = self.display.solo
+        if self.display.mode == "melody" and solo.is_transition(now):
             if solo.count_time is None:
                 self.start_count_in()
             solo.count_time = max(0, now - solo.get_transition_start())
@@ -1238,7 +1343,8 @@ class GameScreen(Screen):
             self.info.text = (f"TRANSITION | {beat} / {solo.count_beats}\n"
                               "[P] Pause")
             return
-        elif solo.count_time is not None:
+        elif solo.count_time is not None or (self.display.views["melody"].solo_active
+                                             and not solo.is_active(now)):
             self.cancel_count_in()
             self.display.set_solo(None)
             self.reset_controller(now)
@@ -1250,7 +1356,8 @@ class GameScreen(Screen):
         # okay so this is just doing the preview/demo calls
         # probably relevant to lauren because u woudl replace the preview logic with game logic
         # yes ma'am
-        if not self.clock.is_paused():
+        solo_active = self.display.mode == "melody" and solo.is_active(now)
+        if not self.clock.is_paused() and not solo_active:
             self.controller.on_update(now)
 
         if getattr(self.controller, "game_over", False):
@@ -1272,14 +1379,14 @@ class GameScreen(Screen):
         self.display.on_update(now)
 
         mode = self.display.mode
-        solo_active = mode == "melody" and self.preview.solo.is_active(now)
+        solo_active = mode == "melody" and solo.is_active(now)
         title = "SOLO PREVIEW" if solo_active else ("MELODY" if mode == "melody" else "RHYTHM")
         source = "Solo" if solo_active else (self.song.bass_name if mode == "melody" else self.song.drum_name)
         solo_help = "Hold [W] up / [S] down\n" if solo_active else ""
         status = "PAUSED" if self.clock.is_paused() else ("PREVIEW" if self.controller is self.preview else "PLAYING")
         self.info.text = (
             f"MIDI DASH | {title}\n"
-            f"{Screen.globals.level_title} - {Screen.globals.artist} | {source}\n"
+            f"{Screen.globals.level_title} - {Screen.globals.artist} | {DIFFICULTIES[Screen.globals.difficulty - 1]} | {source}\n"
             f"[P] Pause   [R] Restart\n"
             f"{solo_help}"
             f"Points: {int(self.game_logic.points)}\n"
@@ -1325,13 +1432,26 @@ class MainWidget(ScreenManager):
         Config.set("kivy", "exit_on_escape", "0")
 
         super().__init__(globals=Globals(filepath, mode, audio, start))
+        self.starting_level = False
         self.home = HomeScreen(name="home")
+        self.level_select = LevelSelectScreen(name="level_select")
         self.game = GameScreen(name="game")
 
         self.add_screen(self.home)
+        self.add_screen(self.level_select)
         self.add_screen(self.game)
         self.add_screen(EndScreen(f"You Win!", name="win"))
         self.add_screen(EndScreen("Game Over :(", name="game_over"))
+
+    def start_level(self):
+        if self.cur_screen is not self.level_select or self.starting_level:
+            return
+        self.starting_level = True
+        if not Screen.globals.load_level():
+            self.starting_level = False
+            return
+        self.game.load_level()
+        self.switch_to("game")
 
     def on_key_down(self, keycode, modifiers):
         # six seven

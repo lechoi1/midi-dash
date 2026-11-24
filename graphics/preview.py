@@ -36,18 +36,6 @@ def make_preview_switch(drums):
     return res
 
 
-# later need to add this to akshaya annotations for when solo starts and ends
-def make_preview_solo_annotations(bass):
-    if len(bass) < 2:
-        return {}
-    start_note = min(bass[:-1], key=lambda note: abs(note[0] - 20.0))
-    later_notes = [note for note in bass if note[0] > start_note[0]]
-    if not later_notes:
-        return {}
-    end_note = min(later_notes, key=lambda note: abs(note[0] - 28.0))
-    return {"start_solo": start_note, "end_solo": end_note}
-
-
 # this is adapted from pset4 arpeggiator.. ngl maybe this was part of game logic but idk
 # i started working on it and was too late when i realized also u can change this completely
 class Arpeggiator:
@@ -146,9 +134,10 @@ class Arpeggiator:
 
 # Four beats of empty between two modes is the transition basically
 class ModeTransitionPreview:
-    def __init__(self, items, bpm=PREVIEW_BPM, source_mode="rhythm", target_mode="melody", target_time=MODE_PREVIEW_TIME):
+    def __init__(self, items, bpm=PREVIEW_BPM, source_mode="rhythm", target_mode="melody", target_time=MODE_PREVIEW_TIME, start_time=None):
         self.source_mode = source_mode
         self.target_mode = target_mode
+        self.start_item = (min(items, key=lambda item: abs(item[0] - start_time)) if items and start_time is not None else None)
         self.target_item = min(items, key=lambda item: abs(item[0] - target_time)) if items else (target_time, target_time + 1, 48)
         # finish crossing when the landing note reaches the now bar
         self.end_time = self.target_item[0]
@@ -162,7 +151,7 @@ class ModeTransitionPreview:
             raise ValueError("positive bpm needed")
         self.beat_seconds = 60.0 / bpm
         # length of transition relative to bpm
-        self.start_time = self.end_time - self.transition_beats * self.beat_seconds
+        self.start_time = (self.start_item[0] if self.start_item is not None else self.end_time - self.transition_beats * self.beat_seconds)
 
     def reset(self):
         # active = currently animating across the gap
@@ -318,12 +307,6 @@ class PreviewController:
         self.display = display
 
         self.solo = display.solo
-        # eventually need like real annotations instead of my hardcode
-        self.solo_annotations = make_preview_solo_annotations(song.bass)
-        if self.solo_annotations:
-            display.set_solo_notes(self.solo_annotations["start_solo"],
-                                   self.solo_annotations["end_solo"])
-        self.solo.timed_preview = True
         self.was_solo = False
 
         # note[0] is the start time in (start, end, pitch, velocity, channel).
