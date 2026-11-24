@@ -981,7 +981,7 @@ class Globals:
         self.difficulty = 1
         self.song = SongData(filepath)
 
-        self.annotated_song = SongAnnotatedData(filepath)
+        self.annotated_song = SongAnnotatedData(filepath, self.difficulty, "bass", "bass")
 
         self.preview_mode = mode
         self.audio_enabled = audio
@@ -1004,7 +1004,7 @@ class Globals:
         if not level["ready"]:
             return False
         song = SongData(level["midi"])
-        annotated_song = SongAnnotatedData(level["midi"], difficulty=self.difficulty)
+        annotated_song = SongAnnotatedData(level["midi"], difficulty=self.difficulty, rhythm_track = "bass", melody_track = "jazz guitar")
         self.song, self.annotated_song = song, annotated_song
         self.level_title, self.artist = level["title"], level["artist"]
         self.score = 0
@@ -1164,9 +1164,9 @@ class GameScreen(Screen):
 
         # converts stuff to these
         self.rails = [note[:3] for note in self.song.bass]
-        self.platforms = make_preview_platforms(self.annotated_song.drums, Window.height)
-        self.obstacle_notes = make_preview_obstacles(self.annotated_song.drums)
-        self.switch_notes = make_preview_switch(self.annotated_song.drums)
+        self.platforms = make_preview_platforms(self.annotated_song.rhythm, Window.height)
+        self.obstacle_notes = make_preview_obstacles(self.annotated_song.rhythm)
+        self.switch_notes = make_preview_switch(self.annotated_song.rhythm)
         level = LEVELS[Screen.globals.selected_level]
         self.display = GameDisplay(self.rails, self.platforms, self.switch_notes, self.annotated_song.filepath, self.obstacle_notes,
                                    solo_times=level["solo"])
