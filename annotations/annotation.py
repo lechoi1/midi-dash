@@ -19,7 +19,7 @@ MAX_PITCH_DIFF = 7
 MIN_SPIKES = 1
 MAX_SPIKES = 3
 NUM_COMBINE_OBSTACLE = 2
-SPIKE_LENGTH = 40
+# SPIKE_LENGTH = 40
 
 
 PLATFORM_SUBDIV = 1 # rounds to nearest beat
@@ -36,6 +36,7 @@ class Annotation:
         self.ticks_per_beat = self.old_midi.ticks_per_beat
         self.platform_size = self.ticks_per_beat / PLATFORM_SUBDIV
         self.obstacle_size = self.ticks_per_beat / OBSTACLE_SUBDIV
+        self.spike_length = self.ticks_per_beat / 4
         self.last_time = 0
 
         self.mode = mode
@@ -218,15 +219,16 @@ class Annotation:
             new_channel = 0 if channel != 2 else 2
             on_message = Message('note_on', note=pitch, velocity=new_pos, time=start - last_time, channel=new_channel)
             new_track.append(on_message)
-            if channel == 1:
+            end_time = end - (self.quantize(mid, self.obstacle_size) + num_spikes * self.spike_length)
+            if channel == 1 and end_time >= (end - start) / 5:
                 for ind in range(num_spikes):
                     time_on = self.quantize(mid, self.obstacle_size) if ind == 0 else start
                     obstacle_on = Message('note_on', note=pitch, velocity=new_pos, time=time_on - start, channel=1)
                     new_track.append(obstacle_on)
-                    obstacle_off = Message('note_off', note=pitch, velocity=new_pos, time=SPIKE_LENGTH, channel=1)
+                    obstacle_off = Message('note_off', note=pitch, velocity=new_pos, time=self.spike_length, channel=1)
                     new_track.append(obstacle_off)
 
-            end_time = end - start if channel != 1 else end - (self.quantize(mid, self.obstacle_size) + num_spikes * SPIKE_LENGTH)
+            end_time = end - start if channel != 1 else end - (self.quantize(mid, self.obstacle_size) + num_spikes * self.spike_length)
             off_message = Message('note_off', note=pitch, velocity=new_pos, time= end_time, channel=new_channel)
             new_track.append(off_message)
 

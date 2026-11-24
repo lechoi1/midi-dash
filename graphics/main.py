@@ -534,12 +534,9 @@ class GameDisplay(InstructionGroup):
             curr_items = platforms if curr_mode == "melody" else rails
             next_mode = "rhythm" if curr_mode == "melody" else "melody"
             self.mode_transitions.append(ModeTransitionPreview(curr_items, self.solo.bpm, curr_mode, next_mode, end))
+            if curr_mode == "melody": # append a solo part
+                pass
             curr_mode = next_mode
-        # self.mode_transitions = [
-        #     ModeTransitionPreview(platforms, self.solo.bpm, "melody", "rhythm", RHYTHM_PREVIEW_TIME),
-        #     ModeTransitionPreview(rails, self.solo.bpm),
-        #     ModeTransitionPreview(platforms, self.solo.bpm, "melody", "rhythm", target_time=32.0),
-        # ]
         self.mode_transition = self.mode_transitions[0]
 
         self.scene = InstructionGroup()

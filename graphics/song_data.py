@@ -4,7 +4,8 @@ from mido import MidiFile, tick2second
 
 from annotations.annotation import Annotation
 
-DEFAULT_MIDI = Path("midi/wouldnt_it_be_nice2-F183-beach_boys.mid")
+# DEFAULT_MIDI = Path("midi/wouldnt_it_be_nice2-F183-beach_boys.mid")
+DEFAULT_MIDI = Path("midi/megalovania_by_fakt13.mid")
 
 # depends on if u run as graphics.main or main.py
 if not DEFAULT_MIDI.is_file():
