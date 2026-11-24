@@ -19,10 +19,10 @@ if __package__: # u can run it as graphics.main like graphics is a package basic
     # and like i have on_update, on_jump, etc. similar functions in GameDisplay
     # so you can just call those in the game logic to call the corresopnding graphcis
     from .song_data import SongData, SongAnnotatedData, DEFAULT_MIDI
-    from .preview import make_preview_platforms, make_preview_obstacles, PreviewController, SoloPreview, ModeTransitionPreview, PREVIEW_BPM, RHYTHM_PREVIEW_TIME
+    from .preview import make_preview_platforms, make_preview_obstacles, make_preview_switch, PreviewController, SoloPreview, ModeTransitionPreview, PREVIEW_BPM, RHYTHM_PREVIEW_TIME
 else:
     from song_data import SongData, DEFAULT_MIDI
-    from preview import make_preview_platforms, make_preview_obstacles, PreviewController, SoloPreview, ModeTransitionPreview, PREVIEW_BPM, RHYTHM_PREVIEW_TIME
+    from preview import make_preview_platforms, make_preview_obstacles, make_preview_switch, PreviewController, SoloPreview, ModeTransitionPreview, PREVIEW_BPM, RHYTHM_PREVIEW_TIME
 
 
 TIME_SPAN = 4.0
@@ -508,7 +508,7 @@ class SectionDisplay(InstructionGroup):
 # can also set things like position etc, set player height is useful for jump
 # as well as changing the duration of the spin in on_jump
 class GameDisplay(InstructionGroup):
-    def __init__(self, rails, platforms, obstacle_notes=()):
+    def __init__(self, rails, platforms, switch_times, obstacle_notes=()):
         super().__init__()
         self.background_color = Color(*BG_COLOR)
         self.add(self.background_color)
@@ -527,12 +527,16 @@ class GameDisplay(InstructionGroup):
         self.solo = SoloPreview()
         self.solo.enabled = True
 
-        #hardcoded for now but will later be dictated by akshaya annotation
-        self.mode_transitions = (
-            ModeTransitionPreview(platforms, self.solo.bpm, "melody", "rhythm", RHYTHM_PREVIEW_TIME),
-            ModeTransitionPreview(rails, self.solo.bpm),
-            ModeTransitionPreview(platforms, self.solo.bpm, "melody", "rhythm", target_time=32.0),
-        )
+
+        curr_mode = "rhythm"
+        self.mode_transitions = []
+        for start, end in switch_times:
+            curr_items = platforms if curr_mode == "melody" else rails
+            next_mode = "rhythm" if curr_mode == "melody" else "melody"
+            self.mode_transitions.append(ModeTransitionPreview(curr_items, self.solo.bpm, curr_mode, next_mode, end))
+            if curr_mode == "melody": # append a solo part
+                pass
+            curr_mode = next_mode
         self.mode_transition = self.mode_transitions[0]
 
         self.scene = InstructionGroup()
@@ -1028,7 +1032,8 @@ class GameScreen(Screen):
         self.rails = [note[:3] for note in self.song.bass]
         self.platforms = make_preview_platforms(self.annotated_song.drums, Window.height)
         self.obstacle_notes = make_preview_obstacles(self.annotated_song.drums)
-        self.display = GameDisplay(self.rails, self.platforms, self.obstacle_notes)
+        self.switch_notes = make_preview_switch(self.annotated_song.drums)
+        self.display = GameDisplay(self.rails, self.platforms, self.switch_notes, self.obstacle_notes)
         self.mode_transition = self.display.mode_transition
 
         # preview so it can show the movement without actually requiring input

@@ -28,6 +28,13 @@ def make_preview_obstacles(drums):
             res.append((start, end, 60, 100, 1))
     return res
 
+def make_preview_switch(drums):
+    res = []
+    for start, end, pitch, velocity, channel in drums:
+        if channel == 2:
+            res.append((start, end))
+    return res
+
 
 # later need to add this to akshaya annotations for when solo starts and ends
 def make_preview_solo_annotations(bass):
@@ -168,8 +175,8 @@ class ModeTransitionPreview:
 # solo preview stuff
 class SoloPreview:
     def __init__(self, bpm=PREVIEW_BPM):
-        self.start_time = 20.0
-        self.end_time = 28.0
+        self.start_time = 40
+        self.end_time = 45
         self.start_note = self.end_note = None
         self.set_bpm(bpm)
 
