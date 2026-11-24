@@ -8,7 +8,7 @@ MIN_PITCH = 36
 MAX_PITCH = 55
 
 MIN_HEIGHT = 0.1
-MAX_HEIGHT = 0.7
+MAX_HEIGHT = 0.5
 
 
 # configurable parameters
@@ -19,6 +19,7 @@ MAX_PITCH_DIFF = 7
 MIN_SPIKES = 1
 MAX_SPIKES = 3
 NUM_COMBINE_OBSTACLE = 2
+MAX_PLATFORM_BEATS = 8
 # SPIKE_LENGTH = 40
 
 
@@ -37,6 +38,7 @@ class Annotation:
         self.platform_size = self.ticks_per_beat / PLATFORM_SUBDIV
         self.obstacle_size = self.ticks_per_beat / OBSTACLE_SUBDIV
         self.spike_length = self.ticks_per_beat / 4
+        self.max_platform = self.ticks_per_beat * MAX_PLATFORM_BEATS
         self.last_time = 0
 
         self.mode = mode
@@ -135,6 +137,13 @@ class Annotation:
     def quantize(self, time, size):
         return int(round(time / size) * size)
 
+    def add_platform(self, res, start, end, pitch, gap):
+        while end - start > self.max_platform:
+            chunk_end = start + self.max_platform
+            res.append([start, chunk_end, pitch, 1, 0])
+            start = chunk_end + gap
+        if end > start:
+            res.append([start, end, pitch, 1, 0])
 
 
     # velocity keeps track of how many merged
@@ -149,17 +158,16 @@ class Annotation:
                     pitch = last_pitch + MAX_PITCH_DIFF if pitch >= last_pitch else last_pitch - MAX_PITCH_DIFF
 
                 min_dist = max(MIN_DIST_SCALE * abs(pitch - last_pitch), MIN_DIST) if last_pitch is not None else MIN_DIST
+
                 if not res or start >= res[-1][1] + min_dist:
                     new_end = min(self.last_time, max(end, start + self.find_length()))
                     new_end = self.quantize(new_end, self.platform_size)
-                    if new_end > start:
-                        res.append([start, new_end, pitch, 1, 0]) # channel 0 represents that just platform
+                    self.add_platform(res, start, new_end, pitch, min_dist)
                 else: # overlaps
                     new_start = min(self.last_time, res[-1][1] + min_dist) # new start is old end
                     new_end = min(self.last_time, max(end, new_start + self.find_length()))
                     new_end = self.quantize(new_end, self.platform_size)
-                    if new_start < new_end:
-                        res.append([new_start, new_end, pitch, 1, 0]) # channel 0 represents that just platform
+                    self.add_platform(res, new_start, new_end, pitch, min_dist)
             else:
                 switch.append([start, end, pitch, velocity, channel])
 
@@ -175,7 +183,7 @@ class Annotation:
         switch = []
         for start, end, pitch, num_occur, channel in intervals:
             if channel != 2:
-                if not res or pitch != res[-1][2]:
+                if not res or pitch != res[-1][2] or end - res[-1][0] > self.max_platform:
                     res.append([start, end, pitch, num_occur, channel])
                 else:
                     res[-1][3] += 1 # increase number of occurrences
@@ -190,7 +198,9 @@ class Annotation:
     def generate_obstacles(self, track_idx):
         intervals = self.combine_obstacles(track_idx)
         for interval in intervals:
-            if interval[3] >= NUM_COMBINE_OBSTACLE and interval[4] != 2:
+            # repeated notes, or a platform that is >= max length
+            long_platform = interval[1] - interval[0] >= self.max_platform
+            if (interval[3] >= NUM_COMBINE_OBSTACLE or long_platform) and interval[4] != 2:
                 interval[4] = 1 # register as obstacle
         return intervals
 
