@@ -12,6 +12,7 @@ from kivy.utils import get_color_from_hex
 from kivy.uix.button import Button
 from kivy.uix.label import Label
 from bisect import bisect_left
+from pathlib import Path
 
 from game_logic.game_logic import GameController
 
@@ -506,8 +507,9 @@ class SectionDisplay(InstructionGroup):
 # can also set things like position etc, set player height is useful for jump
 # as well as changing the duration of the spin in on_jump
 class GameDisplay(InstructionGroup):
-    def __init__(self, rails, platforms, switch_times, obstacle_notes=(), solo_times=None):
+    def __init__(self, rails, platforms, switch_times, filepath, obstacle_notes=(), solo_times=None):
         super().__init__()
+        self.filepath = filepath
         self.background_color = Color(*BG_COLOR)
         self.add(self.background_color)
         self.background = Rectangle()
@@ -522,7 +524,31 @@ class GameDisplay(InstructionGroup):
         self.environment_start_mode = self.mode
 
         # solo preview new class
-        self.solo = SoloPreview()
+
+        if Path(self.filepath).resolve() == LEVELS[0]["midi"].resolve(): # wouldn't it be nice
+            bpm = 122
+            chords = ((20.0, (0, 5, 9)), (21.80, (2, 5, 10)),
+                       (23.27, (2, 5, 9)), (23.77, (2, 7, 10)),
+                       (24.75, (0, 4, 7, 10)), (25.74, (2, 5, 9)),
+                       (27.70, (3, 7, 10)))
+            voice = (0,0)
+
+        elif Path(self.filepath).resolve() == LEVELS[2]["midi"].resolve():  # champagne supernova
+            bpm = 75
+            # asus2, asus2/g, asus2/f#, asus2/e
+            chords = ((20.0, (4, 9, 11)), (24.89, (4, 7, 9, 11)),
+                       (27.75, (4, 6, 9, 11)), (29.92, (4, 5, 9, 11)))
+            voice = (0,52)
+
+        else:   # megalovania
+            bpm = 240
+            # dm, C, bm, Bflat, C
+            chords = ((20.0, (2, 5, 9)), (22.48, (0, 4, 7)),
+                       (25.97, (2, 6, 11)), (27.43, (2, 5, 10)),
+                       (29.75, (0, 4, 7, 12)))
+            voice = (0,56)
+
+        self.solo = SoloPreview(bpm=bpm, chords=chords, voice=voice)
         self.solo.enabled = True
 
         # later need to add this to akshaya annotations for when solo starts and ends
@@ -1142,7 +1168,7 @@ class GameScreen(Screen):
         self.obstacle_notes = make_preview_obstacles(self.annotated_song.drums)
         self.switch_notes = make_preview_switch(self.annotated_song.drums)
         level = LEVELS[Screen.globals.selected_level]
-        self.display = GameDisplay(self.rails, self.platforms, self.switch_notes, self.obstacle_notes,
+        self.display = GameDisplay(self.rails, self.platforms, self.switch_notes, self.annotated_song.filepath, self.obstacle_notes,
                                    solo_times=level["solo"])
         self.mode_transition = self.display.mode_transition
 

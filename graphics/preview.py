@@ -11,7 +11,7 @@ MODE_PREVIEW_TIME = 18.0
 # current scuffed mapping: heigh corresponds to whether its kick, snare, etc.
 # and it just generates platforms for each beat if there wasnt a repeat drum beat in the last 0.75 seconds
 # i think will get fixed after akshaya sends the modified/procedurally generated midi LOL
-# and then it can just be one to one 
+# and then it can just be one to one
 def make_preview_platforms(drums, max_height):
     platforms = []
     for start, end, pitch, velocity, channel in drums:
@@ -163,7 +163,7 @@ class ModeTransitionPreview:
 
 # solo preview stuff
 class SoloPreview:
-    def __init__(self, bpm=PREVIEW_BPM):
+    def __init__(self, bpm=PREVIEW_BPM, chords=None, voice=None):
         self.start_time = 40
         self.end_time = 45
         self.start_note = self.end_note = None
@@ -173,6 +173,7 @@ class SoloPreview:
 
         self.scale = (0, 2, 4, 5, 7, 9, 10)
         self.channel = 3
+        self.voice = voice
 
         self.enabled = False
         self.timed_preview = False
@@ -187,11 +188,11 @@ class SoloPreview:
         self.count_time = None
         self.count_beats = 4
         # insane hardcode ngl :sob:
-        self.chords = ((20.0, (0, 5, 9)), (21.80, (2, 5, 10)),
+        self.default_chords = ((20.0, (0, 5, 9)), (21.80, (2, 5, 10)),
                        (23.27, (2, 5, 9)), (23.77, (2, 7, 10)),
                        (24.75, (0, 4, 7, 10)), (25.74, (2, 5, 9)),
                        (27.70, (3, 7, 10)))
-
+        self.chords = chords if chords is not None else self.default_chords
 
     def set_bpm(self, bpm):
         if bpm <= 0:
@@ -268,7 +269,7 @@ class SoloPreview:
         if self.arpeg is not None:
             self.arpeg.stop()
         self.sched, self.offset = sched, offset
-        self.arpeg = Arpeggiator(sched, synth, self.channel, prepare_note=self.update_arpeg_params)
+        self.arpeg = Arpeggiator(sched, synth, self.channel, program=self.voice, prepare_note=self.update_arpeg_params)
         synth.cc(self.channel, 7, 127)
         self.ticks_per_second = sched.tempo_map.time_to_tick(1)
         self.arpeg.set_rhythm(self.note_seconds * self.ticks_per_second, 0.75)
@@ -350,18 +351,18 @@ class PreviewController:
             start, end, target_height = self.platforms[idx + 1]
             takeoff = self.jump_times[idx]
             landing = start + 0.06
-            
+
             progress = max(0, min(1, (now - takeoff) / (landing - takeoff)))
-            
+
             height = start_height + (target_height - start_height) * progress
-            
+
             height += 4 * 90 * progress * (1 - progress) # max height is 90 at halfway
             # 0.5 * 0.5 * 4 = 1 so changing 90 changes height of jump (above the actual platform heights)
-        
+
         self.display.set_player_height(height)
 
     def reset(self, now):
-        # reset display 
+        # reset display
         self.last_time = now
 
         self.solo.reset(now)
@@ -370,7 +371,7 @@ class PreviewController:
         self.display.show_solo(False)
 
         self.last_note = bisect_right(self.note_starts, now) - 1
-        
+
         start, end, pitch, velocity, channel = self.song.bass[max(0, self.last_note)]
         if self.was_solo:
 
@@ -386,7 +387,7 @@ class PreviewController:
 
         self.next_jump = bisect_right(self.jump_times, now)
         self.jump_idx = None
-        
+
         self.display.on_land()
         if self.next_jump > 0:
             self.jump_idx = self.next_jump - 1

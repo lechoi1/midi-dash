@@ -17,6 +17,7 @@ class GameController:
         self.base_gravity = -3000
         self.get_ceiling = get_ceiling
         self.max_hop_dur = 1
+        self.max_hop_height = 200
         self.gap_window = 0.4
         self.landing_window = 0.2
         self.slop_window = 0.5
@@ -84,7 +85,8 @@ class GameController:
                 self.try_fly(act_dir, now)
 
     def find_gravity(self, dy, duration):
-        h = max(self.get_ceiling() - self.current_height, dy, 0)
+        h = min(self.max_hop_height, self.get_ceiling() - self.current_height)
+        h = max(h, dy, 0)
         root = 2 * math.sqrt(max(0, h * (h - dy)))
         a_low = 2 * ((2 * h - dy) - root) / duration ** 2
         a_high = 2 * ((2 * h - dy) + root) / duration ** 2
@@ -124,6 +126,9 @@ class GameController:
             self.is_falling = False
 
         end = self.platforms[self.idx_rhy][1]
+        if self.idx_rhy >= len(self.platform_starts) - 1 and abs(now - end) <= self.gap_window:
+            return
+
         time_to_end = end - now
         is_gap_jump = (self.idx_rhy < len(self.platforms) - 1) and (time_to_end <= self.gap_window)
 
@@ -226,7 +231,7 @@ class GameController:
                 return
 
             if self.idx_mel is None:
-                self.idx_mel = bisect_right(self.change_times, now + self.slop_window)
+                self.idx_mel = bisect_right(self.change_times, now)
                 self.pitch = self.pitch_changes[self.idx_mel - 1][2] if self.idx_mel else self.pitches[0][2]
                 self.display.set_player_pitch(self.pitch)
 
