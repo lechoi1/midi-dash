@@ -1113,7 +1113,7 @@ class GameScreen(Screen):
             size_hint=(None, None),
         )
 
-        # home button
+        # Home button
         self.home_button.bind(on_release=lambda button: self.switch_to("home"))
 
         self.add_widget(self.home_button)
