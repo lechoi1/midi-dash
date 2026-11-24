@@ -5,10 +5,10 @@ from collections import defaultdict
 import random
 
 MIN_PITCH = 36
-MAX_PITCH = 53
+MAX_PITCH = 55
 
 MIN_HEIGHT = 0.1
-MAX_HEIGHT = 0.9
+MAX_HEIGHT = 0.7
 
 
 # configurable parameters
@@ -56,8 +56,8 @@ class Annotation:
     # maps to percentage of height
     def find_y_pos(self, pitch):
         # rounds because MIDI needs to take integers
-        fraction = max((pitch - MIN_PITCH) / (MAX_PITCH - MIN_PITCH), 0)
-        return round(MIN_HEIGHT + (MAX_HEIGHT - MIN_HEIGHT) * fraction, 1)
+        return round(linear_map(pitch, MIN_PITCH, MAX_PITCH, MIN_HEIGHT, MAX_HEIGHT), 1)
+
 
     # returns index of track name
     def find_index(self, track_name):

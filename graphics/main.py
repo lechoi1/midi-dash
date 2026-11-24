@@ -527,18 +527,23 @@ class GameDisplay(InstructionGroup):
 
         # later need to add this to akshaya annotations for when solo starts and ends
         # eventually need like real annotations instead of my hardcode
-        self.solo_transition = ModeTransitionPreview(rails, self.solo.bpm, "melody", "solo", target_time=48.0, start_time=40.0)
-        self.solo.set_notes(self.solo_transition.start_item, self.solo_transition.target_item)
-        self.solo.timed_preview = True
+        self.solo_transition = None
+        self.solo.timed_preview = False
 
+        did_solo = False
         curr_mode = "rhythm"
         self.mode_transitions = []
         for start, end in switch_times:
             curr_items = platforms if curr_mode == "melody" else rails
             next_mode = "rhythm" if curr_mode == "melody" else "melody"
             self.mode_transitions.append(ModeTransitionPreview(curr_items, self.solo.bpm, curr_mode, next_mode, end))
-            if curr_mode == "melody": # append a solo part
-                pass
+            if curr_mode == "melody" and not did_solo: # append a solo part
+                start_solo = int(start + (end - start) / 4)
+                end_solo = int(end - (end - start) / 4)
+                self.solo_transition = ModeTransitionPreview(rails, self.solo.bpm, "melody", "solo", target_time=40, start_time=30)
+                self.solo.set_notes(self.solo_transition.start_item, self.solo_transition.target_item)
+                self.solo.timed_preview = True
+                did_solo = True
             curr_mode = next_mode
         self.mode_transition = self.mode_transitions[0]
 
