@@ -1126,6 +1126,11 @@ class GameScreen(Screen):
                     transition.done = True
                     self.set_mode(transition.target_mode, automatic=True)
                     continue
+                if hasattr(self.controller, "check_section_end"):
+                    self.controller.check_section_end(now)
+                # let eject animation happen before transition to rhythm mode
+                if getattr(self.controller, "in_flight", False):
+                    return False
                 self.display.begin_mode_transition()
 
             if now >= transition.end_time:
