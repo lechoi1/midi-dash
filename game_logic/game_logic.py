@@ -226,7 +226,7 @@ class GameController:
 
             if self.idx_mel < len(self.pitch_changes):
                 time, exp_dir, _ = self.pitch_changes[self.idx_mel]
-                if now > time + self.slop_window:
+                if now > time + self.slop_window and not self.in_flight:
                     self.eject(exp_dir, now)
             elif now >= self.pitches[-1][1]:
                 self.game_win = True
