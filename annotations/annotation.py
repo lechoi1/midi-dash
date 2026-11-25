@@ -148,7 +148,7 @@ class Annotation:
 
 
     # velocity keeps track of how many merged
-    def merge_overlapping(self, track_idx):
+    def merge_overlapping_rhythm(self, track_idx):
         overlapping = self.find_intervals(track_idx)
         res = [] # returns (start, end, pitch, velocity, channel) for non-overlapping picking highest pitch for each
         switch = [] # has switches
@@ -177,9 +177,30 @@ class Annotation:
         res.sort()
         return res
 
+    def merge_overlapping_melody(self, track_idx):
+        overlapping = self.find_intervals(track_idx)
+        res = [] # returns (start, end, pitch, velocity, channel) for non-overlapping picking highest pitch for each
+        switch = [] # has switches
+        for start, end, pitch, velocity, channel in overlapping:
+            if channel != 2: # not the switch section channel
+                if not res or start >= res[-1][1]:
+                    res.append([start, end, pitch, 1, 0])
+                else: # overlaps
+                    new_start = max(start, res[-1][1]) # new start is old end
+                    res.append([new_start, end, pitch, 1, 0])
+            else:
+                switch.append([start, end, pitch, velocity, channel])
 
-    def combine_obstacles(self, track_idx):
-        intervals = self.merge_overlapping(track_idx)
+
+        res.extend(switch)
+        for note in res:
+            print(note)
+        res.sort()
+        return res
+
+
+    def combine_obstacles_rhythm(self, track_idx):
+        intervals = self.merge_overlapping_rhythm(track_idx)
         res = []
         switch = []
         for start, end, pitch, num_occur, channel in intervals:
@@ -196,8 +217,8 @@ class Annotation:
         res.sort()
         return res
 
-    def generate_obstacles(self, track_idx):
-        intervals = self.combine_obstacles(track_idx)
+    def generate_obstacles_rhythm(self, track_idx):
+        intervals = self.combine_obstacles_rhythm(track_idx)
         for interval in intervals:
             # repeated notes, or a platform that is >= max length
             long_platform = interval[1] - interval[0] >= self.max_platform
@@ -212,7 +233,8 @@ class Annotation:
 
     # given track_idx, uses note_on and note_off to find the corresponding platforms and returns new midi
     def annotate(self, track_indices):
-        intervals = [self.generate_obstacles(track_idx) for track_idx in track_indices]
+        rhythm_index, melody_idx = track_indices
+        intervals = [self.generate_obstacles_rhythm(rhythm_index), self.merge_overlapping_melody(melody_idx)]
 
         new_midi = MidiFile()
 
