@@ -35,6 +35,7 @@ class SongData:
         pending = {}
         self.midi_events = []
         tempo = 500000
+        self.beat_seconds = tempo / 1000000
         last_tick = 0
         now = 0.0
         for tick, track_idx, msg in events:
@@ -45,6 +46,8 @@ class SongData:
                 self.midi_events.append((now, msg))
             if msg.type == "set_tempo":
                 tempo = msg.tempo
+                if tick == 0:
+                    self.beat_seconds = tempo / 1000000
             elif track_idx in (self.bass_track, self.drum_track):
                 if msg.type == "note_on" and msg.velocity > 0:
                     key = (track_idx, msg.channel, msg.note)
