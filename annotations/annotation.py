@@ -193,8 +193,6 @@ class Annotation:
 
 
         res.extend(switch)
-        for note in res:
-            print(note)
         res.sort()
         return res
 
