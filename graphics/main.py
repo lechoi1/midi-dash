@@ -1,13 +1,14 @@
 from imslib import run, Clock, CLabelRect, KFAnim, Synth, Screen, ScreenManager
 from imslib import AudioScheduler, SimpleTempoMap, PauseControl
-from imslib import topleft_label, resize_topleft_label
 from imslib import Audio
 from imslib_ref import Mixer
 from kivy import metrics
 from kivy.config import Config
 from kivy.core.window import Window
+from kivy.core.text import LabelBase
+from kivy.core.image import Image as CoreImage
 from kivy.graphics.instructions import InstructionGroup
-from kivy.graphics import Color, Line, Rectangle, Triangle, PushMatrix, PopMatrix, Rotate
+from kivy.graphics import Color, Line, Rectangle, Triangle, PushMatrix, PopMatrix, Rotate, RenderContext, Scale
 from kivy.utils import get_color_from_hex
 from kivy.uix.button import Button
 from kivy.uix.label import Label
@@ -37,12 +38,15 @@ MELODY_TOP_PCT = 0.76
 BG_COLOR = get_color_from_hex("#181818")
 MELODY_COLOR = get_color_from_hex("#3b96ff")[:3]
 RHYTHM_COLOR = get_color_from_hex("#c4fc62")[:3]
+MELODY_FILL_COLOR = get_color_from_hex("#78b6ff")[:3]
+RHYTHM_FILL_COLOR = get_color_from_hex("#d8fd9a")[:3]
 PLAYER_OUTLINE_COLOR = get_color_from_hex("#faacc0")[:3]
 SOLO_BAR_COLOR = get_color_from_hex("#ffcc00")[:3]
 PANEL_COLOR = get_color_from_hex("#292929")
 TEXT_COLOR = get_color_from_hex("#f2f2f2")
 MUTED_TEXT_COLOR = get_color_from_hex("#b8b8b8")
 PLAYER_SIZE = 24
+MENU_SCALE = 1.1
 
 SECTION_BACKGROUNDS = {
     "melody": get_color_from_hex("#182b42"),
@@ -53,10 +57,19 @@ SECTION_BACKGROUNDS = {
 # i hardcoded this
 LEVELS = (
     {"title": "Wouldn't It Be Nice", "artist": "The Beach Boys", "midi": DEFAULT_MIDI.parent / "wouldnt_it_be_nice2-F183-beach_boys.mid", "ready": True, "solo": (40.0, 50.0)},
-    {"title": "Megalovania", "artist": "Toby Fox", "midi": DEFAULT_MIDI.parent / "megalovania_by_fakt13.mid", "ready": True, "solo": (20.0, 32.1)},
-    {"title": "Champagne Supernova", "artist": "Oasis", "midi": DEFAULT_MIDI.parent / "oasis-chamagne_supernova.mid", "ready": True, "solo": (100.0, 114.0)},
+    {"title": "Megalovania", "artist": "Toby Fox", "midi": DEFAULT_MIDI.parent / "megalovania_by_fakt13.mid", "ready": True, "solo": (20.0, 32.1), "shader": "glitch.glsl", "image": "checkerboard.jpg"},
+    {"title": "Champagne Supernova", "artist": "Oasis", "midi": DEFAULT_MIDI.parent / "oasis-chamagne_supernova.mid", "ready": True, "solo": (100.0, 114.0), "shader": "star_nest.glsl"},
 )
 DIFFICULTIES = ("Easy", "Medium", "Hard")
+
+FONT_FOLDER = Path(__file__).resolve().parent.parent / "fonts"
+HEADING_FONT = str(FONT_FOLDER / "BitcountHeading.ttf")
+BODY_FONT = "BitcountBody"
+LabelBase.register(
+    name=BODY_FONT,
+    fn_regular=str(FONT_FOLDER / "BitcountBody.ttf"),
+    fn_bold=str(FONT_FOLDER / "BitcountBodyBold.ttf"),
+)
 
 def time_to_xpos(note_time, now):
     return Window.width * PLAYER_X_PCT + (note_time - now) * Window.width * 0.7 / TIME_SPAN
@@ -80,6 +93,32 @@ def pitch_name(pitch):
     names = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
     return f"{names[pitch % 12]}{pitch // 12 - 1}"
 
+# shaders !!!!!!!
+class ShaderBackground(RenderContext):
+    def __init__(self, filename, image_file=None):
+        super().__init__(use_parent_projection=True, use_parent_modelview=True)
+        source = Path(__file__).with_name(filename).read_text()
+        # hardcoded but also this is never not gonna be hardcoded cus we have three songs,
+        if filename == "glitch.glsl":
+            source = source.replace("$NOISE$", Path(__file__).with_name("noise.glsl").read_text())
+        self.shader.fs = source
+
+        self.shape = Rectangle(size=Window.size)
+        self.add(self.shape)
+        self.image = CoreImage(str(Path(__file__).resolve().parent.parent / "images" / image_file)) if image_file else None
+        if self.image is not None:
+            self.shape.texture = self.image.texture
+            self.image.texture.wrap = "repeat"
+            self["iChannel0"] = 0
+            self["beat_seconds"] = 0.5
+            self["beat_offset"] = 0.0
+
+        self.on_update(0)
+
+    def on_update(self, now):
+        self["iTime"] = float(now)
+        self["iResolution"] = [*map(float, self.shape.size), 1.0]
+
 ### MELODY SECTION (mostly,,, it has some shared with rhythm) (but mostly melody)
 
 # blue horizontal midi note rail
@@ -92,9 +131,9 @@ class RailDisplay(InstructionGroup):
         # song time interval for drawing (inf is just everything)
         self.time_range = (float("-inf"), float("inf"))
 
-        self.color = Color(*MELODY_COLOR, 0.4)
+        self.color = Color(*MELODY_FILL_COLOR, 1)
         self.shape = Rectangle()
-        self.edge_color = Color(*MELODY_COLOR, 0.8)
+        self.edge_color = Color(*MELODY_COLOR, 1)
         self.edge = Line(width=1)
 
         self.add(self.color)
@@ -116,7 +155,7 @@ class RailDisplay(InstructionGroup):
         y = pitch_to_ypos(pitch, self.pitch_range)
 
         scale = display_scale()
-        width, height = x2 - x1, 8 * scale
+        width, height = x2 - x1, 13 * scale
 
         # pretty sure this all resizes properly
         self.shape.pos = (x1, y - height / 2)
@@ -125,14 +164,7 @@ class RailDisplay(InstructionGroup):
 
         self.edge.width = max(0.75, 0.75 * scale)
 
-        # full opacity only if the note is happening in the song
-        if start <= now < end:
-            self.color.a = 1.0
-            self.edge_color.a = 1.0
-        else:
-            # future rails are translucent and past rails are even dimmer
-            self.color.a = 0.4 if now < start else 0.15
-            self.edge_color.a = 0.8 if now < start else 0.3
+        self.color.a = self.edge_color.a = 1
 
         # return true if its being drawn
         return x2 >= 0 and x1 <= Window.width
@@ -310,7 +342,7 @@ class MelodyDisplay(InstructionGroup):
                 # im just labeling every other line cus it was too cluttered
                 color = Color(*MUTED_TEXT_COLOR)
                 self.grid.add(color)
-                self.grid.add(CLabelRect(cpos=(28, y), text=pitch_name(pitch), font_size=12))
+                self.grid.add(CLabelRect(cpos=(28, y), text=pitch_name(pitch), font_size=12, font_name=BODY_FONT))
                 self.grid_labels.append(color)
 
     # new solo stuff
@@ -347,12 +379,12 @@ class PlatformDisplay(InstructionGroup):
         self.platform = platform
         # same as melody rail
         self.time_range = (float("-inf"), float("inf"))
-        self.color = Color(*RHYTHM_COLOR, 0.4)
+        self.color = Color(*RHYTHM_FILL_COLOR, 1)
         self.shape = Rectangle()
 
         self.add(self.color)
         self.add(self.shape)
-        self.edge_color = Color(*RHYTHM_COLOR, 0.8)
+        self.edge_color = Color(*RHYTHM_COLOR, 1)
         self.add(self.edge_color)
         self.edge = Line(width=1)
         self.add(self.edge)
@@ -377,20 +409,12 @@ class PlatformDisplay(InstructionGroup):
         self.edge.rectangle = (x1, y - thickness, width, thickness)
         self.edge.width = max(0.75, 0.75 * scale)
 
-        if start <= now <= end:
-            self.color.a = 0.8
-            self.edge_color.a = 1.0
-        else:
-            # same transparency concept as melody
-            self.color.a = 0.4 if now < start else 0.18
-            self.edge_color.a = 0.8 if now < start else 0.3
+        self.color.a = self.edge_color.a = 1
 
         return x2 >= 0 and x1 <= Window.width
 
 
 # rhythm version of character extends previous shared thing
-# this one is highkey easier but i didn't add the trails to this cus
-# i got lazy lol
 class JumpPlayerDisplay(CharacterDisplay):
     def __init__(self):
         super().__init__()
@@ -507,18 +531,29 @@ class SectionDisplay(InstructionGroup):
 # can also set things like position etc, set player height is useful for jump
 # as well as changing the duration of the spin in on_jump
 class GameDisplay(InstructionGroup):
-    def __init__(self, rails, platforms, switch_times, filepath, obstacle_notes=(), solo_times=None):
+    def __init__(self, rails, platforms, switch_times, filepath, obstacle_notes=(), solo_times=None, shader_file=None, image_file=None):
         super().__init__()
         self.filepath = filepath
+        self.zoom = Scale(1, 1, 1)
+        self.add(PushMatrix())
+        self.add(self.zoom)
+        # it will zoom on key input
+        self.zoom_anim = KFAnim((0, 1), (0.06, 1.02), (0.22, 1))
+        self.zoom_time = -1
         self.background_color = Color(*BG_COLOR)
         self.add(self.background_color)
         self.background = Rectangle()
         self.add(self.background)
+        self.shader_background = ShaderBackground(shader_file, image_file) if shader_file else None
+        self.zoom_enabled = shader_file is not None
+        if self.shader_background is not None:
+            self.add(self.shader_background)
         self.background_state = None
         self.background_anim = None
         self.background_time = 0
 
         self.mode = "melody"
+        self.landing_zoom = False
 
         self.environment_enabled = True
         self.environment_start_mode = self.mode
@@ -583,7 +618,7 @@ class GameDisplay(InstructionGroup):
             bar = Rectangle()
             note_shape = Rectangle()
             # can change labels
-            label = CLabelRect((0, 0), text=text, font_size=12, font_name="Inconsolata")
+            label = CLabelRect((0, 0), text=text, font_size=12, font_name=BODY_FONT)
             self.add(color)
             self.add(bar)
             self.add(note_shape)
@@ -598,6 +633,7 @@ class GameDisplay(InstructionGroup):
 
         self.nowbar = Line(width=1)
         self.add(self.nowbar)
+        self.add(PopMatrix())
         self.set_level(rails, platforms, obstacle_notes)
 
     def set_level(self, rails, platforms, obstacle_notes=()):
@@ -621,6 +657,7 @@ class GameDisplay(InstructionGroup):
 
     def set_mode(self, mode):
         self.mode = mode
+        self.landing_zoom = False
         self.solo.enabled = mode == "melody"
         self.solo.set_input()
         self.solo.noteoff()
@@ -658,15 +695,29 @@ class GameDisplay(InstructionGroup):
 
     def on_resize(self, win_size):
         self.background.size = win_size
+        self.zoom.origin = (win_size[0] / 2, win_size[1] / 2)
+        # background resizing is diff
+        if self.shader_background is not None:
+            self.shader_background.shape.size = win_size
+            if self.shader_background.image is not None:
+                ratio = win_size[0] / max(1, win_size[1])
+                self.shader_background.shape.tex_coords = (0, 0, ratio, 0, ratio, 1, 0, 1)
         for view in self.views.values():
             view.on_resize(win_size)
         x = win_size[0] * PLAYER_X_PCT
         self.nowbar.points = (x, win_size[1] * MELODY_BOTTOM_PCT, x, win_size[1] * (MELODY_TOP_PCT + 0.03))
 
     def on_jump(self, now, duration=0.5):
+        self.landing_zoom = True
         self.views[self.mode].player.on_jump(now, duration)
 
+    def on_press(self, now):
+        self.zoom_time = now
+
     def on_land(self):
+        if self.landing_zoom and self.mode == "rhythm" and self.zoom_enabled:
+            self.on_press(self.shader_background["iTime"])
+        self.landing_zoom = False
         self.views[self.mode].player.on_land()
 
     def on_note_change(self, pitch, now):
@@ -785,7 +836,7 @@ class GameDisplay(InstructionGroup):
         self.mode_player.set_position(Window.width * PLAYER_X_PCT, start_y + (target_y - start_y) * progress)
 
     # bars that show solo start and end
-    # i think i finally fixed the off by one
+    # its possible the off by one error is still here ugh
     def update_solo_bars(self, now):
         visible = (self.mode == "melody" and self.solo.timed_preview and self.solo.manual_active is None)
         width = metrics.dp(6)
@@ -810,8 +861,13 @@ class GameDisplay(InstructionGroup):
             color.a = 1 if visible and -width / 2 < x < Window.width + width / 2 else 0
 
     def on_update(self, now):
+        if now < self.zoom_time:
+            self.zoom_time = -1
+        self.zoom.x = self.zoom.y = float(self.zoom_anim.eval(now - self.zoom_time))
         self.update_environment(now)
         self.update_background(now)
+        if self.shader_background is not None:
+            self.shader_background.on_update(now)
         self.update_mode_transition(now)
         self.update_solo_bars(now)
         if self.mode_transition.active:
@@ -1023,13 +1079,14 @@ class MenuScreen(Screen):
         self.background = Rectangle()
         self.canvas.add(self.background)
 
-        self.title = Label(text=title, font_name="Inconsolata", color=TEXT_COLOR)
+        # title can be anything i love modularity
+        self.title = Label(text=title, font_name=HEADING_FONT, color=TEXT_COLOR)
         self.add_widget(self.title)
 
         self.level_buttons = []
         for idx, (text, enabled) in enumerate(options):
             button = Button(
-                text=text, font_name="Inconsolata",
+                text=text, font_name=BODY_FONT, markup=True,
                 background_normal="", background_down="", background_disabled_normal="",
                 background_color=(1, 1, 1, 1), color=(0, 0, 0, 1),
                 disabled_color=(0, 0, 0, 1), disabled=not enabled,
@@ -1045,34 +1102,56 @@ class MenuScreen(Screen):
         w, h = win_size
         self.background.size = win_size
 
-        width = min(w * 0.8, metrics.dp(700))
+        width = min(w * 0.8, metrics.dp(700)) * MENU_SCALE
+        self.menu_width = width
         left = (w - width) / 2
-        vertical_offset = h * 0.06
+        button_height = min(metrics.dp(120), h * 0.16) * MENU_SCALE
+        gap = min(metrics.dp(12), h * 0.02) * MENU_SCALE
+
+        self.menu_gap = gap
+        self.options_height = 3 * button_height + 2 * gap
+        self.footer_height = button_height * 0.85
+        content_height = self.options_height + gap / 2 + button_height
+        self.options_bottom = max((h - content_height) / 2, self.footer_height + 2 * gap)
 
         # trial and error ui skull
         # i feel like the spacing is okay
         # but this is like so subject to change or suggestions or whatever
         # i just realized this is probably fully my responsibility cus its all graphics lOL
-        self.title.size = (width, h * 0.1)
-        self.title.center = (w / 2, h * 0.84 - vertical_offset)
-        self.title.font_size = min(metrics.sp(46), w * 46 / 600)
+        self.title.size = (width, button_height)
+        self.title.center = (w / 2, self.options_bottom + self.options_height + gap / 2 + button_height / 2)
+        self.title.font_size = min(metrics.sp(46), w * 46 / 600) * MENU_SCALE
         self.title.text_size = self.title.size
         self.title.halign = "center"
         self.title.valign = "middle"
 
-        button_height = min(metrics.dp(120), h * 0.16)
-        gap = min(metrics.dp(12), h * 0.02)
         for idx, button in enumerate(self.level_buttons):
-            button.pos = (left, h * 0.69 - (idx + 1) * button_height - idx * gap)
+            button.pos = (left, self.options_bottom + (2 - idx) * (button_height + gap))
             button.size = (width, button_height)
             button.text_size = button.size
-            button.font_size = min(metrics.sp(22), width / 24, button_height / 4)
+            button.font_size = min(metrics.sp(22) * MENU_SCALE, width / 24, button_height / 4)
 
-
+# basically only thing diff from menu screen is help button
 class HomeScreen(MenuScreen):
     def __init__(self, **kwargs):
-        options = [(f"{level['title']}\n{level['artist']}", True) for level in LEVELS]
+        options = [(f"[b]{level['title']}[/b]\n{level['artist']}", True) for level in LEVELS]
         super().__init__("MIDI DASH", options, self.select_song, **kwargs)
+        self.help_button = Button(
+            text="Help", font_name=BODY_FONT, bold=True, background_normal="", background_down="",
+            background_color=(1, 1, 1, 1), color=(0, 0, 0, 1), size_hint=(None, None),
+        )
+        self.help_button.bind(on_release=lambda button: self.switch_to("help"))
+        self.add_widget(self.help_button)
+        self.on_resize(Window.size)
+
+    def on_resize(self, win_size):
+        super().on_resize(win_size)
+        if hasattr(self, "help_button"):
+            w, h = win_size
+            self.help_button.size = (min(metrics.dp(90), w * 0.18) * MENU_SCALE, min(metrics.dp(36), h * 0.07) * MENU_SCALE)
+            margin = min(metrics.dp(20), h * 0.035) * MENU_SCALE
+            self.help_button.pos = (w - self.help_button.width - margin, margin)
+            self.help_button.font_size = min(metrics.sp(16) * MENU_SCALE, self.help_button.height * 0.45)
 
     def select_song(self, index):
         Screen.globals.selected_level = index
@@ -1087,12 +1166,55 @@ class HomeScreen(MenuScreen):
         elif kc in ("1", "2", "3"):
             self.select_song(int(kc) - 1)
 
+class HelpScreen(MenuScreen):
+    def __init__(self, **kwargs):
+        super().__init__("HOW TO PLAY", (), None, **kwargs)
+        self.instructions = Label(
+            # u can do inline bold !!!
+            text=(
+                "[b]RHYTHM: SPACE[/b]\n"
+                "Press [b]Space[/b] to jump between platforms and over spikes\n\n"
+                "[b]MELODY: W / S[/b]\n"
+                "Press [b]W[/b] to move to higher rails and [b]S[/b] for lower rails\n\n"
+                "[b]SOLO: HOLD W / S[/b]\n"
+                "Hold [b]W[/b] / [b]S[/b] to move freely up and down to improvise\n\n"
+                "[b]P[/b]: pause / resume    [b]R[/b]: restart    [b]Esc[/b]: home"
+            ),
+            font_name=BODY_FONT, color=TEXT_COLOR, markup=True,
+            halign="left", valign="middle", size_hint=(None, None),
+        )
+        self.add_widget(self.instructions)
+        self.back_button = Button(
+            text="Back", font_name=BODY_FONT, background_normal="", background_down="",
+            background_color=(1, 1, 1, 1), color=(0, 0, 0, 1), size_hint=(None, None),
+        )
+        self.back_button.bind(on_release=lambda button: self.switch_to("home"))
+        self.add_widget(self.back_button)
+        self.on_resize(Window.size)
+
+    def on_resize(self, win_size):
+        super().on_resize(win_size)
+        if hasattr(self, "instructions"):
+            w, h = win_size
+            width = self.menu_width
+            self.instructions.size = (width, self.options_height)
+            self.instructions.center = (w / 2, self.options_bottom + self.options_height / 2)
+            self.instructions.text_size = self.instructions.size
+            self.instructions.font_size = min(metrics.sp(18) * MENU_SCALE, width / 33, h / 36 * MENU_SCALE)
+            self.back_button.size = (min(metrics.dp(90), w * 0.18) * MENU_SCALE, min(metrics.dp(36), h * 0.07) * MENU_SCALE)
+            self.back_button.center = (w / 2, self.options_bottom - self.menu_gap - self.back_button.height / 2)
+            self.back_button.font_size = min(metrics.sp(16) * MENU_SCALE, self.back_button.height * 0.45)
+
+    def on_key_down(self, keycode, modifiers):
+        if keycode[1] == "escape":
+            self.switch_to("home")
+
 
 class LevelSelectScreen(MenuScreen):
     def __init__(self, **kwargs):
-        options = [(name, True) for name in DIFFICULTIES]
+        options = [(f"[b]{name}[/b]", True) for name in DIFFICULTIES]
         super().__init__("SELECT DIFFICULTY", options, self.select_difficulty, **kwargs)
-        self.footer = Label(font_name="Inconsolata", color=TEXT_COLOR, halign="center", valign="middle")
+        self.footer = Label(font_name=BODY_FONT, color=TEXT_COLOR, markup=True, halign="center", valign="middle")
         self.add_widget(self.footer)
         self.on_resize(Window.size)
 
@@ -1103,9 +1225,9 @@ class LevelSelectScreen(MenuScreen):
     def select_difficulty(self, index):
         Screen.globals.difficulty = index + 1
         for idx, button in enumerate(self.level_buttons):
-            button.text = DIFFICULTIES[idx] + (" [selected]" if idx == index else "")
+            button.text = f"[b]{DIFFICULTIES[idx]}[/b]" + (" &bl;selected&br;" if idx == index else "")
         level = LEVELS[Screen.globals.selected_level]
-        self.footer.text = f"{level['title']}\nReady — press Enter to start\n[Esc] Back to songs"
+        self.footer.text = f"[b]{level['title']}[/b]\nPress [b]Enter[/b] to start\n&bl;[b]Esc[/b]&br; Back to songs"
 
     def on_key_down(self, keycode, modifiers):
         if self.manager is None or self.manager.cur_screen is not self:
@@ -1122,10 +1244,10 @@ class LevelSelectScreen(MenuScreen):
         super().on_resize(win_size)
         if hasattr(self, "footer"):
             w, h = win_size
-            self.footer.size = (min(w * 0.8, metrics.dp(700)), h * 0.12)
-            self.footer.center = (w / 2, h * 0.1)
+            self.footer.size = (self.menu_width, self.footer_height)
+            self.footer.center = (w / 2, self.options_bottom - self.menu_gap - self.footer.height / 2)
             self.footer.text_size = self.footer.size
-            self.footer.font_size = min(metrics.sp(16), self.footer.width / 36)
+            self.footer.font_size = min(metrics.sp(16) * MENU_SCALE, self.footer.width / 36)
 
 
 # running preview thing
@@ -1135,11 +1257,25 @@ class GameScreen(Screen):
         super().__init__(always_update=True, **kwargs)
         self.clock = Clock()
         self.clock.stop()
-        self.info = topleft_label(font_size="16sp", color=TEXT_COLOR)
+        # new layout cus the old one was ugly
+        self.score_label = Label(
+            text="0", font_name=BODY_FONT, bold=True, color=(1, 1, 1, 1),
+            halign="center", valign="top", size_hint=(None, None),
+        )
+        self.add_widget(self.score_label)
+        self.info = Label(
+            font_name=BODY_FONT, color=TEXT_COLOR, markup=True,
+            halign="right", valign="top", size_hint=(None, None),
+        )
         self.add_widget(self.info)
+        self.status_label = Label(
+            font_name=BODY_FONT, color=TEXT_COLOR,
+            halign="center", valign="middle", size_hint=(None, None),
+        )
+        self.add_widget(self.status_label)
         self.audio_ctrl = None
         self.home_button = Button(
-            text="Home", font_name="Inconsolata", font_size=metrics.sp(16),
+            text="Home", font_name=BODY_FONT, bold=True, font_size=metrics.sp(16),
             background_normal="", background_down="", background_color=PANEL_COLOR,
             size_hint=(None, None),
         )
@@ -1163,13 +1299,18 @@ class GameScreen(Screen):
         self.pitches = self.song.bass
 
         # converts stuff to these
+
         self.rails = make_preview_rails(self.annotated_song.melody)
         self.platforms = make_preview_platforms(self.annotated_song.rhythm, Window.height)
         self.obstacle_notes = make_preview_obstacles(self.annotated_song.rhythm)
         self.switch_notes = make_preview_switch(self.annotated_song.rhythm)
+
         level = LEVELS[Screen.globals.selected_level]
         self.display = GameDisplay(self.rails, self.platforms, self.switch_notes, self.annotated_song.filepath, self.obstacle_notes,
-                                   solo_times=level["solo"])
+                                   solo_times=level["solo"], shader_file=level.get("shader"), image_file=level.get("image"))
+        if self.display.shader_background is not None and self.display.shader_background.image is not None:
+            self.display.shader_background["beat_seconds"] = self.song.beat_seconds
+            self.display.shader_background["beat_offset"] = self.song.drums[0][0]
         self.mode_transition = self.display.mode_transition
 
         # preview so it can show the movement without actually requiring input
@@ -1183,6 +1324,7 @@ class GameScreen(Screen):
         self.canvas.insert(0, self.display)
         if self.audio_ctrl:
             self.audio_ctrl.set_song(self.song, self.display.solo)
+        self.update_hud(0)
 
     def on_enter(self):
         self.game_logic.reset_points()
@@ -1263,11 +1405,13 @@ class GameScreen(Screen):
                     self.display.set_player_height(transition.target_item[2])
                 return False
             self.display.on_update(now)
-            self.info.text = "[P] Pause"
+            self.update_hud(now)
             return True
         return False
 
     def reset_controller(self, now):
+        self.display.landing_zoom = False
+        self.display.zoom_time = -1
         if self.controller is self.preview:
             self.controller.reset(now)
         else:
@@ -1331,6 +1475,8 @@ class GameScreen(Screen):
         # animation only during transition
         elif (not self.mode_transition.active and self.display.solo.count_time is None and not self.clock.is_paused()
               and hasattr(self.controller, "on_key_down")):
+            if kc in ("w", "s", "spacebar") and self.display.zoom_enabled:
+                self.display.on_press(self.get_time())
             solo = self.display.solo
             if self.display.mode == "melody" and solo.is_active(self.get_time()):
                 if kc == "w":
@@ -1350,10 +1496,32 @@ class GameScreen(Screen):
             self.controller.on_key_up(keycode)
 
     def on_resize(self, win_size):
-        resize_topleft_label(self.info)
         self.display.on_resize(win_size)
-        self.home_button.size = (metrics.dp(90), metrics.dp(36))
-        self.home_button.pos = (win_size[0] - metrics.dp(110), win_size[1] - metrics.dp(50))
+        w, h = win_size
+        margin = min(metrics.dp(20), h * 0.025)
+        header_height = min(metrics.dp(80), h * 0.105)
+        self.score_label.size = (w * 0.34, header_height)
+        self.score_label.pos = (w * 0.33, h - margin - header_height)
+        self.score_label.font_size = min(metrics.sp(48), header_height * 0.6)
+        self.status_label.size = (w * 0.4, min(metrics.dp(28), h * 0.045))
+        self.status_label.center_x = w / 2
+        self.status_label.top = self.score_label.y
+        self.status_label.font_size = min(metrics.sp(14), self.status_label.height * 0.6)
+        self.info.size = (w * 0.3, header_height + self.status_label.height)
+        self.info.pos = (w - margin - self.info.width, h - margin - self.info.height)
+        self.info.font_size = min(metrics.sp(16), w * 0.018)
+        for label in (self.score_label, self.status_label, self.info):
+            label.text_size = label.size
+        self.home_button.size = (min(metrics.dp(90), w * 0.18), min(metrics.dp(36), h * 0.07))
+        self.home_button.pos = (margin, h - margin - self.home_button.height)
+        self.home_button.font_size = min(metrics.sp(16), self.home_button.height * 0.45)
+
+    def update_hud(self, now, status=None):
+        self.score_label.text = str(int(self.game_logic.points))
+        self.info.text = f"[b]{Screen.globals.level_title}[/b]\n{DIFFICULTIES[Screen.globals.difficulty - 1]}"
+        if self.clock.is_paused():
+            status = "PAUSED"
+        self.status_label.text = status or ""
 
     def on_update(self):
         if self.manager is None or self.manager.cur_screen is not self:
@@ -1377,9 +1545,7 @@ class GameScreen(Screen):
                 self.start_count_in()
             solo.count_time = max(0, now - solo.get_transition_start())
             self.display.on_update(now)
-            beat = min(solo.count_beats, int(solo.count_time / solo.count_interval) + 1)
-            self.info.text = (f"TRANSITION | {beat} / {solo.count_beats}\n"
-                              "[P] Pause")
+            self.update_hud(now)
             return
         elif solo.count_time is not None or (self.display.views["melody"].solo_active
                                              and not solo.is_active(now)):
@@ -1416,21 +1582,7 @@ class GameScreen(Screen):
 
         self.display.on_update(now)
 
-        mode = self.display.mode
-        solo_active = mode == "melody" and solo.is_active(now)
-        title = "SOLO PREVIEW" if solo_active else ("MELODY" if mode == "melody" else "RHYTHM")
-        source = "Solo" if solo_active else (self.song.bass_name if mode == "melody" else self.song.drum_name)
-        solo_help = "Hold [W] up / [S] down\n" if solo_active else ""
-        status = "PAUSED" if self.clock.is_paused() else ("PREVIEW" if self.controller is self.preview else "PLAYING")
-        self.info.text = (
-            f"MIDI DASH | {title}\n"
-            f"{Screen.globals.level_title} - {Screen.globals.artist} | {DIFFICULTIES[Screen.globals.difficulty - 1]} | {source}\n"
-            f"[P] Pause   [R] Restart\n"
-            f"{solo_help}"
-            f"Points: {int(self.game_logic.points)}\n"
-            f"{status} {now:.1f} / {self.song.duration:.1f}s | "
-            f"{'Full song' if self.audio_ctrl else 'Silent'}"
-        )
+        self.update_hud(now)
 
     def on_close(self):
         if self.audio_ctrl:
@@ -1445,7 +1597,7 @@ class EndScreen(Screen):
         self.background = Rectangle()
         self.canvas.add(self.background)
         self.message = Label(
-            text=self.title, font_name="Inconsolata", font_size=metrics.sp(46),
+            text=self.title, font_name=HEADING_FONT, font_size=metrics.sp(46),
             color=TEXT_COLOR, halign="center", valign="middle",
         )
         self.add_widget(self.message)
@@ -1476,6 +1628,7 @@ class MainWidget(ScreenManager):
         self.game = GameScreen(name="game")
 
         self.add_screen(self.home)
+        self.add_screen(HelpScreen(name="help"))
         self.add_screen(self.level_select)
         self.add_screen(self.game)
         self.add_screen(EndScreen(f"You Win!", name="win"))
