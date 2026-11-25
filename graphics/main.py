@@ -22,10 +22,10 @@ if __package__: # u can run it as graphics.main like graphics is a package basic
     # and like i have on_update, on_jump, etc. similar functions in GameDisplay
     # so you can just call those in the game logic to call the corresopnding graphcis
     from .song_data import SongData, SongAnnotatedData, DEFAULT_MIDI
-    from .preview import make_preview_platforms, make_preview_obstacles, make_preview_switch, PreviewController, SoloPreview, ModeTransitionPreview, PREVIEW_BPM, RHYTHM_PREVIEW_TIME
+    from .preview import make_preview_platforms, make_preview_obstacles, make_preview_switch, make_preview_rails, PreviewController, SoloPreview, ModeTransitionPreview, PREVIEW_BPM, RHYTHM_PREVIEW_TIME
 else:
     from song_data import SongData, DEFAULT_MIDI
-    from preview import make_preview_platforms, make_preview_obstacles, make_preview_switch, PreviewController, SoloPreview, ModeTransitionPreview, PREVIEW_BPM, RHYTHM_PREVIEW_TIME
+    from preview import make_preview_platforms, make_preview_obstacles, make_preview_switch, make_preview_rails, PreviewController, SoloPreview, ModeTransitionPreview, PREVIEW_BPM, RHYTHM_PREVIEW_TIME
 
 
 TIME_SPAN = 4.0
@@ -1037,7 +1037,7 @@ class Globals:
         self.difficulty = 1
         self.song = SongData(filepath)
 
-        self.annotated_song = SongAnnotatedData(filepath)
+        self.annotated_song = SongAnnotatedData(filepath, self.difficulty, "bass", "bass")
 
         self.preview_mode = mode
         self.audio_enabled = audio
@@ -1060,7 +1060,7 @@ class Globals:
         if not level["ready"]:
             return False
         song = SongData(level["midi"])
-        annotated_song = SongAnnotatedData(level["midi"], difficulty=self.difficulty)
+        annotated_song = SongAnnotatedData(level["midi"], difficulty=self.difficulty, rhythm_track = "bass", melody_track = "bass")
         self.song, self.annotated_song = song, annotated_song
         self.level_title, self.artist = level["title"], level["artist"]
         self.score = 0
@@ -1299,10 +1299,12 @@ class GameScreen(Screen):
         self.pitches = self.song.bass
 
         # converts stuff to these
-        self.rails = [note[:3] for note in self.song.bass]
-        self.platforms = make_preview_platforms(self.annotated_song.drums, 700)
-        self.obstacle_notes = make_preview_obstacles(self.annotated_song.drums)
-        self.switch_notes = make_preview_switch(self.annotated_song.drums)
+
+        self.rails = make_preview_rails(self.annotated_song.melody)
+        self.platforms = make_preview_platforms(self.annotated_song.rhythm, Window.height)
+        self.obstacle_notes = make_preview_obstacles(self.annotated_song.rhythm)
+        self.switch_notes = make_preview_switch(self.annotated_song.rhythm)
+
         level = LEVELS[Screen.globals.selected_level]
         self.display = GameDisplay(self.rails, self.platforms, self.switch_notes, self.annotated_song.filepath, self.obstacle_notes,
                                    solo_times=level["solo"], shader_file=level.get("shader"), image_file=level.get("image"))

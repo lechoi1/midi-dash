@@ -94,20 +94,18 @@ class SongData:
 # can combine later, second is for annotated
 
 class SongAnnotatedData:
-    def __init__(self, filepath=DEFAULT_MIDI, difficulty=1):
+    def __init__(self, filepath, difficulty, rhythm_track, melody_track):
         self.filepath = filepath
         self.annotation = Annotation(filepath, mode=difficulty) # 1 = easy, 2 = med, 3 = hard
 
-        old_drum_track = self.annotation.find_index("bass")
-        self.midi = self.annotation.annotate(old_drum_track) # rn, only has drums
+        rhythm_track = self.annotation.find_index(rhythm_track)
+        melody_track = self.annotation.find_index(melody_track)
+
+        self.midi = self.annotation.annotate([rhythm_track, melody_track]) # rn, only has drums
 
         self.midi.ticks_per_beat = self.annotation.old_midi.ticks_per_beat
 
-        self.drum_track = 0
-        self.bass_track = 1
 
-        self.drum_name = "drums"
-        self.bass_name = "bass"
         events = []
         # i think this makes it more aligned but feel free to delete
         for track in self.annotation.old_midi.tracks:
@@ -123,7 +121,7 @@ class SongAnnotatedData:
                 events.append((tick, track_idx, msg))
         events.sort(key=lambda event: event[0]) # sorted by tick (time)
 
-        notes = {self.drum_track: [], self.bass_track: []} # currently only has drums, which is index 0 in annotated
+        notes = {0: [], 1: []} # 0: rhythm, 1: melody
         pending = {}
         self.midi_events = []
         tempo = 500000
@@ -137,7 +135,7 @@ class SongAnnotatedData:
                 self.midi_events.append((now, msg))
             if msg.type == "set_tempo":
                 tempo = msg.tempo
-            elif track_idx in (self.bass_track, self.drum_track):
+            elif track_idx in {0, 1}:
                 if msg.type == "note_on" and msg.velocity > 0:
                     key = (track_idx, msg.channel, msg.note)
                     if key not in pending:
@@ -157,11 +155,12 @@ class SongAnnotatedData:
                     notes[track_idx].append((start, now, pitch, velocity, channel))
 
         self.duration = now
-        self.bass = sorted(notes[self.bass_track])
-        self.drums = sorted(notes[self.drum_track])
+
+        self.rhythm = sorted(notes[0])
+        self.melody = sorted(notes[1])
 
     def get_start_time(self, mode):
-        notes = self.bass if mode == "melody" else self.drums
+        notes = self.melody if mode == "melody" else self.rhythm
         start, end, pitch, velocity, channel = notes[0]
         return max(0.0, start - 1.0)
 
