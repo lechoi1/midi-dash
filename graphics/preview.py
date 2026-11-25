@@ -12,13 +12,21 @@ MODE_PREVIEW_TIME = 18.0
 # and it just generates platforms for each beat if there wasnt a repeat drum beat in the last 0.75 seconds
 # i think will get fixed after akshaya sends the modified/procedurally generated midi LOL
 # and then it can just be one to one
-def make_preview_platforms(drums, max_height):
+def make_preview_platforms(notes, max_height):
     platforms = []
-    for start, end, pitch, velocity, channel in drums:
+    for start, end, pitch, velocity, channel in notes:
         if channel == 0:
             height = velocity / 10 * max_height
             platforms.append((start, end, height))
     return platforms
+
+def make_preview_rails(notes):
+    rails = []
+    for start, end, pitch, velocity, channel in notes:
+        if channel == 0:
+            rails.append((start, end, pitch))
+
+    return rails
 
 # obstacles eventually replace with something real
 def make_preview_obstacles(drums):
