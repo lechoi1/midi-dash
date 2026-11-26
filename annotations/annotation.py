@@ -129,6 +129,7 @@ class Annotation:
                 if now > start:
                     notes.append([start, now, pitch, velocity, channel])
         self.add_switch(notes)
+        notes.sort()
         return notes # list of (start, end, pitch, velocity, channel)
 
     # generates random length between min_length and max_length
@@ -179,16 +180,16 @@ class Annotation:
 
     def merge_overlapping_melody(self, track_idx):
         overlapping = self.find_intervals(track_idx)
-        res = [] # returns (start, end, pitch, velocity, channel) for non-overlapping picking highest pitch for each
+        res = [] # returns (start, end, pitch, velocity, channel) for non-overlapping picking newest pitch for each
         switch = [] # has switches
         for start, end, pitch, velocity, channel in overlapping:
             if channel != 2: # not the switch section channel
                 if not res or start >= res[-1][1]:
-                    new_start = start if not res else res[-1][1]
-                    res.append([new_start, end, pitch, 1, 0])
+                    res.append([start, end, pitch, 1, 0])
                 else: # overlaps
-                    new_start = res[-1][1] # new start is old end
-                    res.append([res[-1][1], end, pitch, 1, 0])
+                    new_start = max(res[-1][1], start)
+                    if new_start < end:
+                        res.append([new_start, end, pitch, 1, 0])
             else:
                 switch.append([start, end, pitch, velocity, channel])
 
@@ -241,12 +242,12 @@ class Annotation:
         # pick the highest note at any point in time
         # first, find list of all (start, end, pitch)
         # register obstacles with channel 1
-        for curr_track_intevals in intervals:
+        for idx, curr_track_intevals in enumerate(intervals):
             new_track = MidiTrack()
             new_midi.tracks.append(new_track)
             last_time = 0
             
-            for start, end, pitch, velocity, channel in curr_track_intevals:
+            for new_idx, (start, end, pitch, velocity, channel) in enumerate(curr_track_intevals):
                 new_pos = int(self.find_y_pos(pitch) * 10)
                 num_spikes = self.find_number_obstacles()
                 mid = (start + end) // 2
@@ -254,7 +255,7 @@ class Annotation:
                 on_message = Message('note_on', note=pitch, velocity=new_pos, time=start - last_time, channel=new_channel)
                 new_track.append(on_message)
                 end_time = end - (self.quantize(mid, self.obstacle_size) + num_spikes * self.spike_length)
-                if channel == 1 and end_time >= (end - start) / 3:
+                if idx == 0 and channel == 1 and end_time >= (end - start) / 3: # only if rhythm
                     for ind in range(num_spikes):
                         time_on = self.quantize(mid, self.obstacle_size) if ind == 0 else start
                         obstacle_on = Message('note_on', note=pitch, velocity=new_pos, time=time_on - start, channel=1)

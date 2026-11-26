@@ -1060,7 +1060,7 @@ class Globals:
         if not level["ready"]:
             return False
         song = SongData(level["midi"])
-        annotated_song = SongAnnotatedData(level["midi"], difficulty=self.difficulty, rhythm_track = "bass", melody_track = "bass")
+        annotated_song = SongAnnotatedData(level["midi"], difficulty=self.difficulty, rhythm_track = "bass", melody_track = "drums")
         self.song, self.annotated_song = song, annotated_song
         self.level_title, self.artist = level["title"], level["artist"]
         self.score = 0
