@@ -247,7 +247,7 @@ class Annotation:
             new_midi.tracks.append(new_track)
             last_time = 0
             
-            for new_idx, (start, end, pitch, velocity, channel) in enumerate(curr_track_intevals):
+            for start, end, pitch, velocity, channel in curr_track_intevals:
                 new_pos = int(self.find_y_pos(pitch) * 10)
                 num_spikes = self.find_number_obstacles()
                 mid = (start + end) // 2
