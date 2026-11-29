@@ -56,9 +56,9 @@ SECTION_BACKGROUNDS = {
 
 # i hardcoded this
 LEVELS = (
-    {"title": "Wouldn't It Be Nice", "artist": "The Beach Boys", "midi": DEFAULT_MIDI.parent / "wouldnt_it_be_nice2-F183-beach_boys.mid", "ready": True, "solo": (40.0, 50.0)},
-    {"title": "Megalovania", "artist": "Toby Fox", "midi": DEFAULT_MIDI.parent / "megalovania_by_fakt13.mid", "ready": True, "solo": (20.0, 32.1), "shader": "glitch.glsl", "image": "checkerboard.jpg"},
-    {"title": "Champagne Supernova", "artist": "Oasis", "midi": DEFAULT_MIDI.parent / "oasis-chamagne_supernova.mid", "ready": True, "solo": (100.0, 114.0), "shader": "star_nest.glsl"},
+    {"title": "Wouldn't It Be Nice", "artist": "The Beach Boys", "midi": DEFAULT_MIDI.parent / "wouldnt_it_be_nice2-F183-beach_boys.mid", "ready": True, "solo": (40.0, 50.0), "rhythm": "bass", "melody": "melody"},
+    {"title": "Megalovania", "artist": "Toby Fox", "midi": DEFAULT_MIDI.parent / "megalovania_by_fakt13.mid", "ready": True, "solo": (20.0, 32.1), "shader": "glitch.glsl", "image": "checkerboard.jpg", "rhythm": "distortion guitar", "melody": "saw lead"},
+    {"title": "Champagne Supernova", "artist": "Oasis", "midi": DEFAULT_MIDI.parent / "oasis-chamagne_supernova.mid", "ready": True, "solo": (100.0, 114.0), "shader": "star_nest.glsl", "rhythm": "jazz guitar", "melody": "melody"},
 )
 DIFFICULTIES = ("Easy", "Medium", "Hard")
 
@@ -251,6 +251,9 @@ class RailPlayerDisplay(CharacterDisplay):
         self.trail_time = 0
         self.trail_color = Color(*PLAYER_OUTLINE_COLOR, 0)
 
+        self.jump = None
+        self.jump_pitch = None
+
         self.trail = Line(width=2, cap="none")
         trail_group = InstructionGroup()
         trail_group.add(self.trail_color)
@@ -263,6 +266,7 @@ class RailPlayerDisplay(CharacterDisplay):
         self.on_rail = on_rail
         self.trail_pitches = None
         self.trail_color.a = 0
+        self.jump = self.jump_pitch = None
         self.draw()
 
     def on_note_change(self, pitch, now):
@@ -273,7 +277,23 @@ class RailPlayerDisplay(CharacterDisplay):
             self.trail_pitches = (previous_pitch, pitch)
             self.trail_time = now
 
+    def on_melody_jump(self, pitch, now, duration):
+        start_pitch = self.pitch
+        self.set_pitch(pitch, self.on_rail)
+        self.jump = (start_pitch, pitch, now, duration)
+        self.on_jump(now, duration)
+
     def on_update(self, now):
+        if self.jump is not None:
+            start_pitch, end_pitch, start_time, duration = self.jump
+            frac = (now - start_time) / duration
+            if frac >= 1:
+                self.jump = self.jump_pitch = None
+                self.on_land()
+            else:
+                frac = max(0, frac)
+                arc = 3 + abs(end_pitch - start_pitch) / 2
+                self.jump_pitch = start_pitch + (end_pitch - start_pitch) * frac + 4*arc*frac*(1 - frac)
         super().on_update(now)
         elapsed = now - self.trail_time
 
@@ -294,7 +314,8 @@ class RailPlayerDisplay(CharacterDisplay):
 
     def draw(self):
         x = Window.width * PLAYER_X_PCT
-        y = pitch_to_ypos(self.pitch, self.pitch_range)
+        pitch = self.pitch if self.jump_pitch is None else self.jump_pitch
+        y = pitch_to_ypos(pitch, self.pitch_range)
         self.set_position(x, y, self.on_rail)
 
 
@@ -723,6 +744,9 @@ class GameDisplay(InstructionGroup):
     def on_note_change(self, pitch, now):
         self.views["melody"].player.on_note_change(pitch, now)
 
+    def on_melody_jump(self, pitch, now, duration):
+        self.views["melody"].player.on_melody_jump(pitch, now, duration)
+
     def on_up(self, target_pitch, now):
         self.on_note_change(target_pitch, now)
 
@@ -1055,12 +1079,16 @@ class Globals:
             self.level_title = self.song.filepath.stem.replace("_", " ")
             self.artist = "MIDI level"
 
+        rhythm_track = level["rhythm"] if level is not None else "bass"
+        melody_track = level["melody"] if level is not None else "bass"
+        self.annotated_song = SongAnnotatedData(filepath, self.difficulty, rhythm_track, melody_track)
+
     def load_level(self):
         level = LEVELS[self.selected_level]
         if not level["ready"]:
             return False
         song = SongData(level["midi"])
-        annotated_song = SongAnnotatedData(level["midi"], difficulty=self.difficulty, rhythm_track = "bass", melody_track = "drums")
+        annotated_song = SongAnnotatedData(level["midi"], difficulty=self.difficulty, rhythm_track = level["rhythm"], melody_track = level["melody"])
         self.song, self.annotated_song = song, annotated_song
         self.level_title, self.artist = level["title"], level["artist"]
         self.score = 0
@@ -1296,7 +1324,7 @@ class GameScreen(Screen):
             self.canvas.remove(self.display)
         self.song = Screen.globals.song
         self.annotated_song = Screen.globals.annotated_song
-        self.pitches = self.song.bass
+        self.pitches = [n for n in self.annotated_song.melody if n[4] == 0]
 
         # converts stuff to these
 
@@ -1475,22 +1503,22 @@ class GameScreen(Screen):
         # animation only during transition
         elif (not self.mode_transition.active and self.display.solo.count_time is None and not self.clock.is_paused()
               and hasattr(self.controller, "on_key_down")):
-            if kc in ("w", "s", "spacebar") and self.display.zoom_enabled:
+            if kc in ("up", "down", "right", "spacebar") and self.display.zoom_enabled:
                 self.display.on_press(self.get_time())
             solo = self.display.solo
             if self.display.mode == "melody" and solo.is_active(self.get_time()):
-                if kc == "w":
+                if kc == "up":
                     self.display.set_solo_input(up=True, down=solo.down)
-                elif kc == "s":
+                elif kc == "down":
                     self.display.set_solo_input(up=solo.up, down=True)
             else:
                 self.controller.on_key_down(keycode, self.get_time())
 
     def on_key_up(self, keycode):
         solo = self.display.solo
-        if keycode[1] == "w":
+        if keycode[1] == "up":
             self.display.set_solo_input(up=False, down=solo.down)
-        elif keycode[1] == "s":
+        elif keycode[1] == "down":
             self.display.set_solo_input(up=solo.up, down=False)
         if hasattr(self.controller, "on_key_up"):
             self.controller.on_key_up(keycode)

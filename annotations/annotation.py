@@ -8,7 +8,7 @@ MIN_PITCH = 36
 MAX_PITCH = 55
 
 MIN_HEIGHT = 0.1
-MAX_HEIGHT = 0.5
+MAX_HEIGHT = 0.3
 
 
 # configurable parameters
@@ -44,6 +44,7 @@ class Annotation:
         self.mode = mode
         self.min_length_in_ticks = {1: 200, 2: 150, 3:100}
         self.max_length_in_ticks = {1: 400, 2: 350, 3: 200}
+        self.min_pitch, self.max_pitch = MIN_PITCH, MAX_PITCH
 
         for track in self.old_midi.tracks:
             curr_track_time = 0
@@ -58,7 +59,7 @@ class Annotation:
     # maps to percentage of height
     def find_y_pos(self, pitch):
         # rounds because MIDI needs to take integers
-        return round(linear_map(pitch, MIN_PITCH, MAX_PITCH, MIN_HEIGHT, MAX_HEIGHT), 1)
+        return round(linear_map(pitch, self.min_pitch, self.max_pitch, MIN_HEIGHT, MAX_HEIGHT), 1)
 
 
     # returns index of track name
@@ -236,6 +237,9 @@ class Annotation:
         rhythm_index, melody_idx = track_indices
         intervals = [self.generate_obstacles_rhythm(rhythm_index), self.merge_overlapping_melody(melody_idx)]
 
+        rhythm_pitches = [p[2] for p in intervals[0] if p[4] != 2]
+        self.min_pitch = min(rhythm_pitches)
+        self.max_pitch = max(rhythm_pitches)
         new_midi = MidiFile()
 
 
@@ -246,7 +250,7 @@ class Annotation:
             new_track = MidiTrack()
             new_midi.tracks.append(new_track)
             last_time = 0
-            
+
             for start, end, pitch, velocity, channel in curr_track_intevals:
                 new_pos = int(self.find_y_pos(pitch) * 10)
                 num_spikes = self.find_number_obstacles()
