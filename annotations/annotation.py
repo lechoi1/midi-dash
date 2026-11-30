@@ -186,9 +186,10 @@ class Annotation:
         for start, end, pitch, velocity, channel in overlapping:
             if channel != 2: # not the switch section channel
                 if not res or start >= res[-1][1]:
-                    res.append([start, end, pitch, 1, 0])
+                    new_start = start if not res else res[-1][1]
+                    res.append([new_start, end, pitch, 1, 0])
                 else: # overlaps
-                    new_start = max(res[-1][1], start)
+                    new_start = res[-1][1]
                     if new_start < end:
                         res.append([new_start, end, pitch, 1, 0])
             else:
