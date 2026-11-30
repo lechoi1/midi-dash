@@ -65,6 +65,7 @@ class GameController:
         self.in_flight = False
         self.fly_time = 0
         self.fly_dir = 1
+        self.hit_obstacles = set()
 
         self.game_over = self.game_win = False
 
@@ -84,7 +85,6 @@ class GameController:
 
     def on_key_down(self, keycode, now):
         kc = keycode[1]
-        print(kc)
         if self.mode == "rhythm":
             if kc == "spacebar" and not self.is_jumping:
                 self.try_jump(now)
@@ -174,6 +174,33 @@ class GameController:
         self.jump_v0 = (dy - 0.5 * self.jump_gravity * duration ** 2) / duration
         self.display.on_jump(now, duration)
 
+    def check_death(self, now):
+        if self.points - 1000 >= 0:
+            self.points -= 1000
+            self.respawn(now)
+        else:
+            self.game_over = True
+
+    def respawn(self, now):
+        if self.mode == "rhythm":
+            self.is_falling = False
+            idx = max(0, bisect_right(self.platform_starts, now) - 1)
+
+            # for when a player's in a gap
+            if now > self.platforms[idx][1] and idx+1 < len(self.platforms):
+                idx += 1
+            self.is_jumping = True
+            self.jump_target_idx = idx
+            self.jump_time = now
+            self.jump_target_time = max(now, self.platforms[idx][0])
+            self.jump_start_height = self.current_height = self.platforms[idx][2]
+            self.jump_v0 = self.jump_gravity = 0    # we're gonna float yay
+            self.display.on_land()
+
+        else:   # melody
+            self.in_flight = False
+            self.idx_mel = None     # on_update should rehandle syncing
+
     def update_jump(self, now):
         if now < self.jump_target_time:
             t = now - self.jump_time
@@ -195,7 +222,7 @@ class GameController:
             self.fall_time = now
             self.fall_height = self.current_height
 
-    def update_collision(self):
+    def update_collision(self, now):
         player = self.display.views[self.mode].player.square
         bottom_left = player.pos
         side = player.size[0]
@@ -208,8 +235,9 @@ class GameController:
             for i in range(0, len(points)//2, 2):
                 vect_points.append(Vector(points[i], points[i+1]))
             o_poly = Poly(Vector(0, 0), vect_points)
-            if collide(self.player_collide_bounds, o_poly):
-                self.game_over = True
+            if o not in self.hit_obstacles and collide(self.player_collide_bounds, o_poly):
+                self.hit_obstacles.add(o)
+                self.check_death(now)
 
     def on_update(self, now):
         self.mode = self.display.mode
@@ -218,13 +246,13 @@ class GameController:
             self.reset()
 
         if self.mode == "rhythm":
-            self.update_collision()
+            self.update_collision(now)
 
             if self.is_falling:
                 t = now - self.fall_time
                 self.current_height = self.fall_height + 0.5 * self.base_gravity * t**2
                 if self.current_height <= self.death_height:
-                    self.game_over = True
+                    self.check_death(now)
 
             else:
                 if now >= (self.platforms[-1][1] - 0.05):
@@ -244,7 +272,8 @@ class GameController:
                 frac = min(1, (now - self.fly_time) / self.fly_duration)
                 low, high = self.display.views["melody"].pitch_range
                 self.display.set_player_pitch(self.pitch + self.fly_dir * 2 * (high - low) * frac ** 2)
-                self.game_over = frac >= 1
+                if frac >= 1:
+                    self.check_death(now)
                 return
 
             if self.idx_mel is None:
