@@ -8,7 +8,7 @@ from kivy.core.window import Window
 from kivy.core.text import LabelBase
 from kivy.core.image import Image as CoreImage
 from kivy.graphics.instructions import InstructionGroup
-from kivy.graphics import Color, Line, Rectangle, Triangle, PushMatrix, PopMatrix, Rotate, RenderContext, Scale
+from kivy.graphics import Color, Line, Rectangle, Triangle, PushMatrix, PopMatrix, Rotate, Fbo, Scale
 from kivy.utils import get_color_from_hex
 from kivy.uix.button import Button
 from kivy.uix.label import Label
@@ -47,6 +47,7 @@ TEXT_COLOR = get_color_from_hex("#f2f2f2")
 MUTED_TEXT_COLOR = get_color_from_hex("#b8b8b8")
 PLAYER_SIZE = 24
 MENU_SCALE = 1.1
+SHADER_MAX_SIZE = 960
 
 SECTION_BACKGROUNDS = {
     "melody": get_color_from_hex("#182b42"),
@@ -56,7 +57,7 @@ SECTION_BACKGROUNDS = {
 
 # i hardcoded this
 LEVELS = (
-    {"title": "Wouldn't It Be Nice", "artist": "The Beach Boys", "midi": DEFAULT_MIDI.parent / "wouldnt_it_be_nice2-F183-beach_boys.mid", "ready": True, "solo": (40.0, 50.0), "rhythm": "bass", "melody": "melody"},
+    {"title": "Wouldn't It Be Nice", "artist": "The Beach Boys", "midi": DEFAULT_MIDI.parent / "wouldnt_it_be_nice2-F183-beach_boys.mid", "ready": True, "solo": (40.0, 50.0), "rhythm": "bass", "melody": "melody", "shader": "water_caustic.glsl"},
     {"title": "Megalovania", "artist": "Toby Fox", "midi": DEFAULT_MIDI.parent / "megalovania_by_fakt13.mid", "ready": True, "solo": (20.0, 32.1), "shader": "glitch.glsl", "image": "checkerboard.jpg", "rhythm": "distortion guitar", "melody": "saw lead"},
     {"title": "Champagne Supernova", "artist": "Oasis", "midi": DEFAULT_MIDI.parent / "oasis-chamagne_supernova.mid", "ready": True, "solo": (100.0, 114.0), "shader": "star_nest.glsl", "rhythm": "jazz guitar", "melody": "melody"},
 )
@@ -94,16 +95,16 @@ def pitch_name(pitch):
     return f"{names[pitch % 12]}{pitch // 12 - 1}"
 
 # shaders !!!!!!!
-class ShaderBackground(RenderContext):
+class ShaderBackground(Fbo):
     def __init__(self, filename, image_file=None):
-        super().__init__(use_parent_projection=True, use_parent_modelview=True)
+        super().__init__(size=(1, 1))
         source = Path(__file__).with_name(filename).read_text()
         # hardcoded but also this is never not gonna be hardcoded cus we have three songs,
         if filename == "glitch.glsl":
             source = source.replace("$NOISE$", Path(__file__).with_name("noise.glsl").read_text())
         self.shader.fs = source
 
-        self.shape = Rectangle(size=Window.size)
+        self.shape = Rectangle()
         self.add(self.shape)
         self.image = CoreImage(str(Path(__file__).resolve().parent.parent / "images" / image_file)) if image_file else None
         if self.image is not None:
@@ -113,11 +114,25 @@ class ShaderBackground(RenderContext):
             self["beat_seconds"] = 0.5
             self["beat_offset"] = 0.0
 
+        self.output = Rectangle(texture=self.texture)
+        self.on_resize(Window.size)
         self.on_update(0)
+
+    def on_resize(self, win_size):
+        w, h = win_size
+        scale = min(1.0, SHADER_MAX_SIZE / max(1, w, h))
+        self.size = (max(1, int(w * scale)), max(1, int(h * scale)))
+        self.shape.size = self.size
+        self.output.size = win_size
+        self.output.texture = self.texture
+        self.texture.mag_filter = "linear"
+        if self.image is not None:
+            ratio = w / max(1, h)
+            self.shape.tex_coords = (0, 0, ratio, 0, ratio, 1, 0, 1)
+        self["iResolution"] = [*map(float, self.size), 1.0]
 
     def on_update(self, now):
         self["iTime"] = float(now)
-        self["iResolution"] = [*map(float, self.shape.size), 1.0]
 
 ### MELODY SECTION (mostly,,, it has some shared with rhythm) (but mostly melody)
 
@@ -569,6 +584,8 @@ class GameDisplay(InstructionGroup):
         self.zoom_enabled = shader_file is not None
         if self.shader_background is not None:
             self.add(self.shader_background)
+            self.add(Color(1, 1, 1))
+            self.add(self.shader_background.output)
         self.background_state = None
         self.background_anim = None
         self.background_time = 0
@@ -719,10 +736,7 @@ class GameDisplay(InstructionGroup):
         self.zoom.origin = (win_size[0] / 2, win_size[1] / 2)
         # background resizing is diff
         if self.shader_background is not None:
-            self.shader_background.shape.size = win_size
-            if self.shader_background.image is not None:
-                ratio = win_size[0] / max(1, win_size[1])
-                self.shader_background.shape.tex_coords = (0, 0, ratio, 0, ratio, 1, 0, 1)
+            self.shader_background.on_resize(win_size)
         for view in self.views.values():
             view.on_resize(win_size)
         x = win_size[0] * PLAYER_X_PCT
@@ -1202,10 +1216,11 @@ class HelpScreen(MenuScreen):
             text=(
                 "[b]RHYTHM: SPACE[/b]\n"
                 "Press [b]Space[/b] to jump between platforms and over spikes\n\n"
-                "[b]MELODY: W / S[/b]\n"
-                "Press [b]W[/b] to move to higher rails and [b]S[/b] for lower rails\n\n"
-                "[b]SOLO: HOLD W / S[/b]\n"
-                "Hold [b]W[/b] / [b]S[/b] to move freely up and down to improvise\n\n"
+                "[b]MELODY: ARROW KEYS[/b]\n"
+                "Press [b]Up[/b] for higher rails and [b]Down[/b] for lower rails\n"
+                "Press [b]Right[/b] for repeated notes\n\n"
+                "[b]SOLO: HOLD UP / DOWN[/b]\n"
+                "Hold [b]Up[/b] / [b]Down[/b] to move freely up and down to improvise\n\n"
                 "[b]P[/b]: pause / resume    [b]R[/b]: restart    [b]Esc[/b]: home"
             ),
             font_name=BODY_FONT, color=TEXT_COLOR, markup=True,

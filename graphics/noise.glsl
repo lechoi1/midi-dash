@@ -119,13 +119,13 @@ void noiseImage( out vec4 fragColor, in vec2 fragCoord )
     // Mix in some random interference for lines
     fragColor.rgb = mix(fragColor.rgb, vec3(noise_rand(vec2(uv.y * time))), noise * 0.3).rgb;
 
-    // Apply a line pattern every 4 pixels
-    if (floor(mod(fragCoord.y * 0.25, 2.0)) == 0.0)
-    {
-        fragColor.rgb *= 1.0 - (0.15 * noise);
-    }
-
     // Shift green/blue channels (using the red channel)
     fragColor.g = mix(fragColor.r, texture2D(iChannel0, vec2(xpos + noise * 0.05, uv.y)).g, 0.25);
     fragColor.b = mix(fragColor.r, texture2D(iChannel0, vec2(xpos - noise * 0.05, uv.y)).b, 0.25);
+
+    // Apply a line pattern every 4 pixels
+    if (mod(fragCoord.y + floor(iTime * 4.0), 4.0) < 1.0)
+    {
+        fragColor.rgb *= 0.75 + 0.15 * noise_rand(vec2(floor(fragCoord.y), floor(iTime * 4.0)));
+    }
 }
