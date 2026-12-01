@@ -26,16 +26,11 @@ class GameController:
         # melody
         self.pitches = pitches      # (start, end, pitch, velocity, channel)
         self.pitch_starts = [p[0] for p in self.pitches]
-        self.pitch_flights = []
+        self.pitch_changes = []
         for now, next in zip(self.pitches, self.pitches[1:]):
-            if next[2] > now[2]:
-                dir = 1
-            elif next[2] < now[2]:
-                dir = -1
-            else:
-                dir = 0
-            self.pitch_flights.append((next[0], dir, next[2]))
-        self.flight_times = [c[0] for c in self.pitch_flights]
+            if now[2] != next[2]:
+                self.pitch_changes.append((next[0], 1 if next[2] > now[2] else -1, next[2]))
+        self.change_times = [c[0] for c in self.pitch_changes]
         self.flight_ends = [p[1] for p in self.pitches[:-1]]
         self.fly_duration = 0.8
         self.jump_gap = 0.3
@@ -92,8 +87,6 @@ class GameController:
             if kc in ["up", "down"]:
                 act_dir = 1 if kc == "up" else -1
                 self.try_fly(act_dir, now)
-            elif kc == "right":
-                self.try_fly(0, now)
 
     def find_gravity(self, dy, duration):
         h = min(self.max_hop_height, self.get_ceiling() - self.current_height)
@@ -104,24 +97,19 @@ class GameController:
         return -min(max(-self.base_gravity, a_low), a_high)
 
     def try_fly(self, act_dir, now):
-        if self.in_flight or self.idx_mel is None or self.idx_mel >= len(self.pitch_flights):
+        if self.in_flight or self.idx_mel is None or self.idx_mel >= len(self.pitch_changes):
             return
 
-        time, exp_dir, new_pitch = self.pitch_flights[self.idx_mel]
-        gap_end = self.flight_ends[self.idx_mel]
-        off = max(gap_end-now, now-time, 0)
-        should_jump = time - gap_end > self.jump_gap
+        time, exp_dir, new_pitch = self.pitch_changes[self.idx_mel]
+        off = max(now-time, 0)
         if off <= self.slop_window and act_dir == exp_dir:
             self.idx_mel += 1
             self.points += (1 - off/self.slop_window) * 100
             self.pitch = new_pitch
-            if should_jump:
-                self.display.on_melody_jump(self.pitch, now, max(time-now, self.min_jump_dur))
-            else:
-                self.display.on_note_change(self.pitch, now)
+            self.display.on_note_change(self.pitch, now)
             return
 
-        self.eject(act_dir if act_dir in [1, -1] else 1, now)
+        self.eject(act_dir, now)
 
     def eject(self, dir, now):
         self.in_flight = True
@@ -130,10 +118,10 @@ class GameController:
         self.display.on_jump(now)
 
     def check_section_end(self, now):
-        if (self.mode == "melody" and not self.in_flight and self.idx_mel is not None and self.idx_mel < len(self.pitch_flights)):
-            time, exp_dir, _ = self.pitch_flights[self.idx_mel]
+        if (self.mode == "melody" and not self.in_flight and self.idx_mel is not None and self.idx_mel < len(self.pitch_changes)):
+            time, exp_dir, _ = self.pitch_changes[self.idx_mel]
             if time + self.slop_window <= now:
-                self.eject(exp_dir if exp_dir in [1, -1] else 1, now)
+                self.eject(exp_dir, now)
 
     def try_jump(self, now):
         if self.is_falling:
@@ -277,13 +265,13 @@ class GameController:
                 return
 
             if self.idx_mel is None:
-                self.idx_mel = bisect_right(self.flight_times, now)
-                self.pitch = self.pitch_flights[self.idx_mel - 1][2] if self.idx_mel else self.pitches[0][2]
+                self.idx_mel = bisect_right(self.change_times, now)
+                self.pitch = self.pitch_changes[self.idx_mel - 1][2] if self.idx_mel else self.pitches[0][2]
                 self.display.set_player_pitch(self.pitch)
 
-            if self.idx_mel < len(self.pitch_flights):
-                time, exp_dir, _ = self.pitch_flights[self.idx_mel]
+            if self.idx_mel < len(self.pitch_changes):
+                time, exp_dir, _ = self.pitch_changes[self.idx_mel]
                 if now > time + self.slop_window and not self.in_flight:
-                    self.eject(exp_dir if exp_dir in [1, -1] else 1, now)
+                    self.eject(exp_dir, now)
             elif now >= self.pitches[-1][1]:
                 self.game_win = True

@@ -58,7 +58,7 @@ SECTION_BACKGROUNDS = {
 # i hardcoded this
 LEVELS = (
     {"title": "Wouldn't It Be Nice", "artist": "The Beach Boys", "midi": DEFAULT_MIDI.parent / "wouldnt_it_be_nice2-F183-beach_boys.mid", "ready": True, "solo": (40.0, 50.0), "rhythm": "bass", "melody": "melody", "shader": "water_caustic.glsl"},
-    {"title": "Megalovania", "artist": "Toby Fox", "midi": DEFAULT_MIDI.parent / "megalovania_by_fakt13.mid", "ready": True, "solo": (20.0, 32.1), "shader": "glitch.glsl", "image": "checkerboard.jpg", "rhythm": "distortion guitar", "melody": "saw lead"},
+    {"title": "Megalovania", "artist": "Toby Fox", "midi": DEFAULT_MIDI.parent / "megalovania_by_fakt13.mid", "ready": True, "solo": (20.0, 32.1), "shader": "glitch.glsl", "image": "checkerboard.jpg", "rhythm": "bass", "melody": "bass"},
     {"title": "Champagne Supernova", "artist": "Oasis", "midi": DEFAULT_MIDI.parent / "oasis-chamagne_supernova.mid", "ready": True, "solo": (100.0, 114.0), "shader": "star_nest.glsl", "rhythm": "jazz guitar", "melody": "melody"},
 )
 DIFFICULTIES = ("Easy", "Medium", "Hard")
@@ -605,23 +605,29 @@ class GameDisplay(InstructionGroup):
                        (24.75, (0, 4, 7, 10)), (25.74, (2, 5, 9)),
                        (27.70, (3, 7, 10)))
             voice = (0,0)
+            scale = (0, 2, 4, 5, 7, 9, 10)
 
         elif Path(self.filepath).resolve() == LEVELS[2]["midi"].resolve():  # champagne supernova
             bpm = 75
-            # asus2, asus2/g, asus2/f#, asus2/e
-            chords = ((20.0, (4, 9, 11)), (24.89, (4, 7, 9, 11)),
-                       (27.75, (4, 6, 9, 11)), (29.92, (4, 5, 9, 11)))
-            voice = (0,52)
+            # solo times: (100.0, 114.0)
+            # e, c#, g
+            # e, c#, f#
+            # e, c#, e
+            # a, c#, e
+            # e, c#, g
+            chords = ((100.0, (-11, -8, 7)), (101.0, (-11, -8, 6)), (104.0, (-11, -8, 1)), (108.0, (-11, -8, 9)), (111.0, (-11, -8, 7)))
+            voice = (0,49)
+            scale = (-3, -1, 1, 2, 4, 6, 7, 9)
 
         else:   # megalovania
             bpm = 240
-            # dm, C, bm, Bflat, C
-            chords = ((20.0, (2, 5, 9)), (22.48, (0, 4, 7)),
-                       (25.97, (2, 6, 11)), (27.43, (2, 5, 10)),
-                       (29.75, (0, 4, 7, 12)))
+            solo_times = LEVELS[1]["solo"]
+            # solo times: (20.0, 32.1)
+            chords = ((20.0, (2, 5, 9)), (22.0, (0, 4, 7)), (24.0, (2, 6, 11)), (26.0, (2, 5, 10)), (28.0, (0, 4, 7, 12)))
             voice = (0,56)
+            scale = (2, 4, 5, 7, 9, 10, 12, 14)
 
-        self.solo = SoloPreview(bpm=bpm, chords=chords, voice=voice)
+        self.solo = SoloPreview(bpm=bpm, chords=chords, voice=voice, scale=scale)
         self.solo.enabled = True
 
         # later need to add this to akshaya annotations for when solo starts and ends
@@ -1518,7 +1524,7 @@ class GameScreen(Screen):
         # animation only during transition
         elif (not self.mode_transition.active and self.display.solo.count_time is None and not self.clock.is_paused()
               and hasattr(self.controller, "on_key_down")):
-            if kc in ("up", "down", "right", "spacebar") and self.display.zoom_enabled:
+            if kc in ("up", "down", "spacebar") and self.display.zoom_enabled:
                 self.display.on_press(self.get_time())
             solo = self.display.solo
             if self.display.mode == "melody" and solo.is_active(self.get_time()):
