@@ -20,7 +20,7 @@ MIN_SPIKES = 1
 MAX_SPIKES = 3
 NUM_COMBINE_OBSTACLE = 2
 MAX_PLATFORM_BEATS = 8
-# SPIKE_LENGTH = 40
+THRESHOLD = 50
 
 
 PLATFORM_SUBDIV = 1 # rounds to nearest beat
@@ -183,15 +183,24 @@ class Annotation:
         overlapping = self.find_intervals(track_idx)
         res = [] # returns (start, end, pitch, velocity, channel) for non-overlapping picking newest pitch for each
         switch = [] # has switches
+
         for start, end, pitch, velocity, channel in overlapping:
             if channel != 2: # not the switch section channel
-                if not res or start >= res[-1][1]:
-                    new_start = start if not res else res[-1][1]
-                    res.append([new_start, end, pitch, 1, 0])
+                if not res or start >= res[-1][1] + THRESHOLD: # not overlapping
+                    if res: # make old end at current start
+                        old_end = start if res[-1][2] != pitch else res[-1][1]
+                        res[-1][1] = old_end
+                    res.append([start, end, pitch, 1, 0])
                 else: # overlaps
-                    new_start = res[-1][1]
-                    if new_start < end:
-                        res.append([new_start, end, pitch, 1, 0])
+                    if res and res[-1][2] == pitch:
+                        res[-1][1] = end
+                    elif res:
+                        old_end = max(start, res[-1][1])
+                        res[-1][1] = old_end
+                        res.append([start, end, pitch, 1, 0])
+                    else:
+                        res.append([start, end, pitch, 1, 0])
+
             else:
                 switch.append([start, end, pitch, velocity, channel])
 
