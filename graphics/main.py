@@ -661,6 +661,8 @@ class GameDisplay(InstructionGroup):
 
         self.scene = InstructionGroup()
         self.add(self.scene)
+        self.solo_trail = InstructionGroup()
+        self.solo_rails = {}
 
         # solo bars to indicate stop and start of solo
         self.solo_bars = []
@@ -705,6 +707,7 @@ class GameDisplay(InstructionGroup):
         for mode, section in self.sections.items():
             if self.environment_enabled or mode == self.mode:
                 self.scene.add(section)
+        self.scene.add(self.solo_trail)
         self.scene.add(self.views[self.mode].player)
 
     def set_mode(self, mode):
@@ -912,6 +915,25 @@ class GameDisplay(InstructionGroup):
                 label.cpos = (-Window.width, 0)
             color.a = 1 if visible and -width / 2 < x < Window.width + width / 2 else 0
 
+    def update_solo_notes(self, now):
+        self.solo.played_notes[:] = [note for note in self.solo.played_notes
+                                     if time_to_xpos(note[1], now) >= 0]
+        visible = [note for note in self.solo.played_notes if note[0] < now]
+        for note in list(self.solo_rails):
+            if note not in visible:
+                self.solo_trail.remove(self.solo_rails.pop(note))
+        for note in visible:
+            if note not in self.solo_rails:
+                rail = RailDisplay(note, (48, 84))
+                rail.color.rgb = SOLO_BAR_COLOR
+                rail.edge_color.rgb = SOLO_BAR_COLOR
+                self.solo_rails[note] = rail
+                self.solo_trail.add(rail)
+            start, end, pitch = note
+            rail = self.solo_rails[note]
+            rail.rail = (start, min(end, now), pitch)
+            rail.on_update(now)
+
     def on_update(self, now):
         if now < self.zoom_time:
             self.zoom_time = -1
@@ -922,6 +944,7 @@ class GameDisplay(InstructionGroup):
             self.shader_background.on_update(now)
         self.update_mode_transition(now)
         self.update_solo_bars(now)
+        self.update_solo_notes(now)
         if self.mode_transition.active:
             return
         player = self.views["melody"].player
@@ -1231,8 +1254,7 @@ class HelpScreen(MenuScreen):
                 "[b]RHYTHM: SPACE[/b]\n"
                 "Press [b]Space[/b] to jump between platforms and over spikes\n\n"
                 "[b]MELODY: ARROW KEYS[/b]\n"
-                "Press [b]Up[/b] for higher rails and [b]Down[/b] for lower rails\n"
-                "Press [b]Right[/b] for repeated notes\n\n"
+                "Press [b]Up[/b] for higher rails and [b]Down[/b] for lower rails\n\n"
                 "[b]SOLO: HOLD UP / DOWN[/b]\n"
                 "Hold [b]Up[/b] / [b]Down[/b] to move freely up and down to improvise\n\n"
                 "[b]P[/b]: pause / resume    [b]R[/b]: restart    [b]Esc[/b]: home"
@@ -1314,12 +1336,23 @@ class GameScreen(Screen):
         super().__init__(always_update=True, **kwargs)
         self.clock = Clock()
         self.clock.stop()
+        self.last_points = 0
+        self.penalty_time = None
+        self.flash_color = Color(1, 0.1, 0.1, 0)
+        self.flash = Rectangle()
+        self.canvas.add(self.flash_color)
+        self.canvas.add(self.flash)
         # new layout cus the old one was ugly
         self.score_label = Label(
             text="0", font_name=BODY_FONT, bold=True, color=(1, 1, 1, 1),
             halign="center", valign="top", size_hint=(None, None),
         )
         self.add_widget(self.score_label)
+        self.penalty_label = Label(
+            text="-1000", font_name=BODY_FONT, bold=True, color=(1, 0.3, 0.3, 0),
+            halign="center", valign="top", size_hint=(None, None),
+        )
+        self.add_widget(self.penalty_label)
         self.info = Label(
             font_name=BODY_FONT, color=TEXT_COLOR, markup=True,
             halign="right", valign="top", size_hint=(None, None),
@@ -1381,6 +1414,8 @@ class GameScreen(Screen):
         self.canvas.insert(0, self.display)
         if self.audio_ctrl:
             self.audio_ctrl.set_song(self.song, self.display.solo)
+        self.last_points = self.game_logic.points
+        self.penalty_time = None
         self.update_hud(0)
 
     def on_enter(self):
@@ -1496,6 +1531,9 @@ class GameScreen(Screen):
         return min(now, self.song.duration)
 
     def seek(self, now):
+        self.last_points = self.game_logic.points
+        self.penalty_time = None
+        self.flash_color.a = self.penalty_label.color[3] = 0
         self.cancel_count_in()
         self.display.environment_enabled = True
         self.display.environment_start_mode = self.display.mode
@@ -1555,25 +1593,36 @@ class GameScreen(Screen):
     def on_resize(self, win_size):
         self.display.on_resize(win_size)
         w, h = win_size
+        self.flash.size = win_size
         margin = min(metrics.dp(20), h * 0.025)
-        header_height = min(metrics.dp(80), h * 0.105)
+        header_height = min(metrics.dp(104), h * 0.14)
         self.score_label.size = (w * 0.34, header_height)
         self.score_label.pos = (w * 0.33, h - margin - header_height)
-        self.score_label.font_size = min(metrics.sp(48), header_height * 0.6)
+        self.score_label.font_size = min(metrics.sp(72), header_height * 0.82)
+        self.penalty_label.font_size = self.score_label.font_size * 0.7
+        self.penalty_label.size = (self.score_label.width, self.score_label.font_size * 0.85)
+        self.penalty_label.center_x = w / 2
+        self.penalty_label.top = self.score_label.y
         self.status_label.size = (w * 0.4, min(metrics.dp(28), h * 0.045))
         self.status_label.center_x = w / 2
-        self.status_label.top = self.score_label.y
+        self.status_label.top = self.penalty_label.y
         self.status_label.font_size = min(metrics.sp(14), self.status_label.height * 0.6)
         self.info.size = (w * 0.3, header_height + self.status_label.height)
         self.info.pos = (w - margin - self.info.width, h - margin - self.info.height)
         self.info.font_size = min(metrics.sp(16), w * 0.018)
-        for label in (self.score_label, self.status_label, self.info):
+        for label in (self.score_label, self.penalty_label, self.status_label, self.info):
             label.text_size = label.size
         self.home_button.size = (min(metrics.dp(90), w * 0.18), min(metrics.dp(36), h * 0.07))
         self.home_button.pos = (margin, h - margin - self.home_button.height)
         self.home_button.font_size = min(metrics.sp(16), self.home_button.height * 0.45)
 
     def update_hud(self, now, status=None):
+        if self.game_logic.points < self.last_points:
+            self.penalty_time = now
+        self.last_points = self.game_logic.points
+        fade = max(0, 1 - (now - self.penalty_time) / 0.65) if self.penalty_time is not None else 0
+        self.flash_color.a = 0.22 * fade
+        self.penalty_label.color = (1, 0.3, 0.3, fade)
         self.score_label.text = str(int(self.game_logic.points))
         self.info.text = f"[b]{Screen.globals.level_title}[/b]\n{DIFFICULTIES[Screen.globals.difficulty - 1]}"
         if self.clock.is_paused():

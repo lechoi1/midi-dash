@@ -55,6 +55,7 @@ class Arpeggiator:
         self.program = program
 
         self.prepare_note = prepare_note
+        self.on_note = None
         self.pitches = [60, 64, 67, 72]
 
         self.length = 240
@@ -104,6 +105,8 @@ class Arpeggiator:
 
                 if self.end_tick is not None:
                     off_tick = min(off_tick, self.end_tick)
+                if self.on_note is not None:
+                    self.on_note(tick, off_tick, pitch)
                 self.off_cmd = self.sched.post_at_tick(self.noteoff, off_tick, pitch)
 
         self.next_tick += self.length
@@ -192,6 +195,7 @@ class SoloPreview:
         self.up = self.down = False
         self.last_time = None
         self.sched = self.arpeg = None
+        self.played_notes = []
 
         self.count_time = None
         self.count_beats = 4
@@ -246,6 +250,7 @@ class SoloPreview:
     def reset(self, now):
         self.set_input()
         self.last_time = now
+        self.played_notes.clear()
 
     def on_update(self, now):
         dt = 0 if self.last_time is None else max(0, min(0.05, now - self.last_time))
@@ -277,7 +282,9 @@ class SoloPreview:
         if self.arpeg is not None:
             self.arpeg.stop()
         self.sched, self.offset = sched, offset
+        self.played_notes.clear()
         self.arpeg = Arpeggiator(sched, synth, self.channel, program=self.voice, prepare_note=self.update_arpeg_params)
+        self.arpeg.on_note = self.record_note
         synth.cc(self.channel, 7, 127)
         self.ticks_per_second = sched.tempo_map.time_to_tick(1)
         self.arpeg.set_rhythm(self.note_seconds * self.ticks_per_second, 0.75)
@@ -286,6 +293,11 @@ class SoloPreview:
         if next_time < offset:
             next_time += self.note_seconds
         self.arpeg.start((next_time - offset) * self.ticks_per_second)
+
+    def record_note(self, start_tick, end_tick, pitch):
+        start = self.offset + self.sched.tempo_map.tick_to_time(start_tick)
+        end = self.offset + self.sched.tempo_map.tick_to_time(end_tick)
+        self.played_notes.append((start, end, pitch))
 
     def update_arpeg_params(self, tick):
         now = round(self.offset + self.sched.tempo_map.tick_to_time(tick), 6)

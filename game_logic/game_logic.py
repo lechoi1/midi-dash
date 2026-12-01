@@ -142,7 +142,7 @@ class GameController:
             self.jump_target_idx = self.idx_rhy + 1
             duration = self.platforms[self.jump_target_idx][0] - now
         else:
-            i = bisect_right(self.o_starts, now)
+            i = min(bisect_right(self.o_starts, now), len(self.platform_starts) - 1)
             if abs(self.o_starts[i] - now) <= self.slop_window:
                 self.points += (1 - abs(now - self.o_starts[i])/self.slop_window) * 100
             self.jump_target_idx = self.idx_rhy
