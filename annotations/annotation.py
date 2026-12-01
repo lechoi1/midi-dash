@@ -44,6 +44,7 @@ class Annotation:
         self.mode = mode
         self.min_length_in_ticks = {1: 200, 2: 150, 3:100}
         self.max_length_in_ticks = {1: 400, 2: 350, 3: 200}
+        self.thresholds = {1: 50, 2: 25, 3: 10}
         self.min_pitch, self.max_pitch = MIN_PITCH, MAX_PITCH
 
         for track in self.old_midi.tracks:
@@ -186,7 +187,7 @@ class Annotation:
 
         for start, end, pitch, velocity, channel in overlapping:
             if channel != 2: # not the switch section channel
-                if not res or start >= res[-1][1] + THRESHOLD: # not overlapping
+                if not res or start >= res[-1][1] + self.thresholds[self.mode]: # not overlapping
                     if res: # make old end at current start
                         old_end = start if res[-1][2] != pitch else res[-1][1]
                         res[-1][1] = old_end
