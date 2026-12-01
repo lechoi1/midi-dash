@@ -98,6 +98,8 @@ def pitch_name(pitch):
 class ShaderBackground(Fbo):
     def __init__(self, filename, image_file=None):
         super().__init__(size=(1, 1))
+        self.low_detail = filename == "star_nest.glsl"
+        self.last_frame = None
         source = Path(__file__).with_name(filename).read_text()
         # hardcoded but also this is never not gonna be hardcoded cus we have three songs,
         if filename == "glitch.glsl":
@@ -120,7 +122,8 @@ class ShaderBackground(Fbo):
 
     def on_resize(self, win_size):
         w, h = win_size
-        scale = min(1.0, SHADER_MAX_SIZE / max(1, w, h))
+        max_size = 480 if self.low_detail else SHADER_MAX_SIZE
+        scale = min(1.0, max_size / max(1, w, h))
         self.size = (max(1, int(w * scale)), max(1, int(h * scale)))
         self.shape.size = self.size
         self.output.size = win_size
@@ -132,6 +135,11 @@ class ShaderBackground(Fbo):
         self["iResolution"] = [*map(float, self.size), 1.0]
 
     def on_update(self, now):
+        if self.low_detail:
+            frame = int(now * 30)
+            if frame == self.last_frame:
+                return
+            self.last_frame = frame
         self["iTime"] = float(now)
 
 ### MELODY SECTION (mostly,,, it has some shared with rhythm) (but mostly melody)
