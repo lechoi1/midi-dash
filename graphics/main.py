@@ -1344,7 +1344,7 @@ class GameScreen(Screen):
         # converts stuff to these
 
         self.rails = make_preview_rails(self.annotated_song.melody)
-        self.platforms = make_preview_platforms(self.annotated_song.rhythm, Window.height)
+        self.platforms = make_preview_platforms(self.annotated_song.rhythm, 700)
         self.obstacle_notes = make_preview_obstacles(self.annotated_song.rhythm)
         self.switch_notes = make_preview_switch(self.annotated_song.rhythm)
 
