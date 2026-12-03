@@ -1585,8 +1585,10 @@ class GameScreen(Screen):
         solo = self.display.solo
         if keycode[1] == "up":
             self.display.set_solo_input(up=False, down=solo.down)
+            self.game_logic.points += 123
         elif keycode[1] == "down":
             self.display.set_solo_input(up=solo.up, down=False)
+            self.game_logic.points += 123
         if hasattr(self.controller, "on_key_up"):
             self.controller.on_key_up(keycode)
 
