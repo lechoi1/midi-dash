@@ -10,6 +10,7 @@ class GameController:
         self.display = display
         self.mode = display.mode
         self.points = 0
+        self.feedback = None
 
         # rhythm stuff
         self.obstacles = self.display.views["rhythm"].obstacles
@@ -95,6 +96,16 @@ class GameController:
         a_high = 2 * ((2 * h - dy) + root) / duration ** 2
         return -min(max(-self.base_gravity, a_low), a_high)
 
+    def give_feedback(self, earned):
+        if earned < 25:
+            self.feedback = "terrible!"
+        elif earned < 50:
+            self.feedback = "eh"
+        elif earned < 75:
+            self.feedback = "good!"
+        else:
+            self.feedback = "fantastic!"
+
     def try_fly(self, act_dir, now):
         if self.in_flight or self.idx_mel is None or self.idx_mel >= len(self.change_times):
             return
@@ -106,7 +117,9 @@ class GameController:
         off = abs(now-time)
         if off <= self.slop_window and act_dir == exp_dir:
             self.idx_mel += 1
-            self.points += (1 - off/self.slop_window) * 100
+            earned = (1 - off/self.slop_window) * 100
+            self.points += earned
+            self.give_feedback(earned)
             self.pitch = new_pitch
             self.display.on_note_change(self.pitch, now)
             return
@@ -140,13 +153,17 @@ class GameController:
         is_gap_jump = (self.idx_rhy < len(self.platforms) - 1) and (time_to_end <= self.gap_window)
 
         if is_gap_jump:
-            self.points += (1 - abs(now - end)/self.gap_window) * 100
+            earned = (1 - abs(now - end)/self.gap_window) * 100
+            self.points += earned
+            self.give_feedback(earned)
             self.jump_target_idx = self.idx_rhy + 1
             duration = self.platforms[self.jump_target_idx][0] - now
         else:
             i = min(bisect_right(self.o_starts, now), len(self.o_starts) - 1)
             if abs(self.o_starts[i] - now) <= self.slop_window:
-                self.points += (1 - abs(now - self.o_starts[i])/self.slop_window) * 100
+                earned = (1 - abs(now - self.o_starts[i])/self.slop_window) * 100
+                self.points += earned
+                self.give_feedback(earned)
             self.jump_target_idx = self.idx_rhy
             duration = min(time_to_end - self.landing_window, self.max_hop_dur)
 
