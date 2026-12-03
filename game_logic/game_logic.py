@@ -18,23 +18,22 @@ class GameController:
         self.get_ceiling = get_ceiling
         self.max_hop_dur = 1
         self.max_hop_height = 200
-        self.gap_window = 0.4
+        self.gap_window = 0.2
         self.landing_window = 0.2
-        self.slop_window = 0.5
+        self.slop_window = 0.1
         self.death_height = -300
 
         # melody
         self.pitches = pitches      # (start, end, pitch, velocity, channel)
-        self.pitch_starts = [p[0] for p in self.pitches]
         self.pitch_changes = []
         for now, next in zip(self.pitches, self.pitches[1:]):
             if now[2] != next[2]:
                 self.pitch_changes.append((next[0], 1 if next[2] > now[2] else -1, next[2]))
+            else:
+                self.pitch_changes.append((next[0], 0, next[2]))
+
         self.change_times = [c[0] for c in self.pitch_changes]
-        self.flight_ends = [p[1] for p in self.pitches[:-1]]
         self.fly_duration = 0.8
-        self.jump_gap = 0.3
-        self.min_jump_dur = 0.15
 
         self.reset_state()
 
@@ -97,11 +96,14 @@ class GameController:
         return -min(max(-self.base_gravity, a_low), a_high)
 
     def try_fly(self, act_dir, now):
-        if self.in_flight or self.idx_mel is None or self.idx_mel >= len(self.pitch_changes):
+        if self.in_flight or self.idx_mel is None or self.idx_mel >= len(self.change_times):
             return
 
         time, exp_dir, new_pitch = self.pitch_changes[self.idx_mel]
-        off = max(now-time, 0)
+        if exp_dir == 0:
+            return
+
+        off = abs(now-time)
         if off <= self.slop_window and act_dir == exp_dir:
             self.idx_mel += 1
             self.points += (1 - off/self.slop_window) * 100
@@ -120,7 +122,7 @@ class GameController:
     def check_section_end(self, now):
         if (self.mode == "melody" and not self.in_flight and self.idx_mel is not None and self.idx_mel < len(self.pitch_changes)):
             time, exp_dir, _ = self.pitch_changes[self.idx_mel]
-            if time + self.slop_window <= now:
+            if time + self.slop_window <= now and exp_dir != 0:
                 self.eject(exp_dir, now)
 
     def try_jump(self, now):
@@ -142,7 +144,7 @@ class GameController:
             self.jump_target_idx = self.idx_rhy + 1
             duration = self.platforms[self.jump_target_idx][0] - now
         else:
-            i = min(bisect_right(self.o_starts, now), len(self.platform_starts) - 1)
+            i = min(bisect_right(self.o_starts, now), len(self.o_starts) - 1)
             if abs(self.o_starts[i] - now) <= self.slop_window:
                 self.points += (1 - abs(now - self.o_starts[i])/self.slop_window) * 100
             self.jump_target_idx = self.idx_rhy
@@ -271,6 +273,9 @@ class GameController:
 
             if self.idx_mel < len(self.pitch_changes):
                 time, exp_dir, _ = self.pitch_changes[self.idx_mel]
+                if exp_dir == 0 and now >= time:
+                    self.idx_mel += 1
+                    self.points += 123
                 if now > time + self.slop_window and not self.in_flight:
                     self.eject(exp_dir, now)
             elif now >= self.pitches[-1][1]:
