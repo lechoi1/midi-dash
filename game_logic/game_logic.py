@@ -21,7 +21,7 @@ class GameController:
         self.max_hop_height = 200
         self.gap_window = 0.2
         self.landing_window = 0.2
-        self.slop_window = 0.3
+        self.slop_window = 1
         self.death_height = -300
 
         # melody
