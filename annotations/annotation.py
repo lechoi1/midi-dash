@@ -277,8 +277,7 @@ class Annotation:
                         next_idx += 1
                     if next_idx < len(curr_track_intevals):
                         if curr_pos > int(self.find_y_pos(curr_track_intevals[next_idx][2]) * 10):
-                            # need_spike = True
-                            pass
+                            need_spike = True
                     curr_idx += 1
 
                 new_pos = int(self.find_y_pos(pitch) * 10)

@@ -1679,6 +1679,7 @@ class GameScreen(Screen):
 
         if kc == "escape":
             self.switch_to("home")
+            Screen.globals.uploaded = False
         elif kc == "p":
             self.clock.toggle()
         elif kc == "r":
