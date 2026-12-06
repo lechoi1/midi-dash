@@ -8,6 +8,7 @@ from kivy.core.window import Window
 from kivy.core.text import LabelBase
 from kivy.core.image import Image as CoreImage
 from kivy.graphics.instructions import InstructionGroup
+from kivy.uix.filechooser import FileChooserListView
 from kivy.graphics import Color, Line, Rectangle, Triangle, PushMatrix, PopMatrix, Rotate, Fbo, Scale
 from kivy.utils import get_color_from_hex
 from kivy.uix.button import Button
@@ -61,6 +62,7 @@ LEVELS = (
     {"title": "Megalovania", "artist": "Toby Fox", "midi": DEFAULT_MIDI.parent / "megalovania_by_fakt13.mid", "ready": True, "solo": (20.0, 32.1), "shader": "glitch.glsl", "image": "checkerboard.jpg", "rhythm": "bass", "melody": "bass"},
     {"title": "Champagne Supernova", "artist": "Oasis", "midi": DEFAULT_MIDI.parent / "oasis-chamagne_supernova.mid", "ready": True, "solo": (100.0, 114.0), "shader": "star_nest.glsl", "rhythm": "jazz guitar", "melody": "melody"},
 )
+FILES = {"wouldnt_it_be_nice2-F183-beach_boys.mid", "megalovania_by_fakt13.mid", "oasis-chamagne_supernova.mid"}
 DIFFICULTIES = ("Easy", "Medium", "Hard")
 
 FONT_FOLDER = Path(__file__).resolve().parent.parent / "fonts"
@@ -636,7 +638,8 @@ class GameDisplay(InstructionGroup):
             scale = (2, 4, 5, 7, 9, 10, 12, 14)
 
         self.solo = SoloPreview(bpm=bpm, chords=chords, voice=voice, scale=scale)
-        self.solo.enabled = True
+        self.file_enabled = Path(filepath).name in FILES
+        self.solo.enabled =  self.file_enabled
 
         # later need to add this to akshaya annotations for when solo starts and ends
         # eventually need like real annotations instead of my hardcode
@@ -646,17 +649,21 @@ class GameDisplay(InstructionGroup):
         did_solo = False
         curr_mode = "rhythm"
         self.mode_transitions = []
-        for start, end in switch_times:
-            curr_items = platforms if curr_mode == "melody" else rails
-            next_mode = "rhythm" if curr_mode == "melody" else "melody"
-            self.mode_transitions.append(ModeTransitionPreview(curr_items, self.solo.bpm, curr_mode, next_mode, end))
-            if curr_mode == "melody" and not did_solo and solo_times is not None: # append a solo part
-                start_solo, end_solo = solo_times
-                self.solo_transition = ModeTransitionPreview(rails, self.solo.bpm, "melody", "solo", target_time=end_solo, start_time=start_solo)
-                self.solo.set_notes(self.solo_transition.start_item, self.solo_transition.target_item)
-                self.solo.timed_preview = True
-                did_solo = True
-            curr_mode = next_mode
+        if self.file_enabled:
+            for start, end in switch_times:
+                curr_items = platforms if curr_mode == "melody" else rails
+                next_mode = "rhythm" if curr_mode == "melody" or not self.file_enabled  else "melody"
+                self.mode_transitions.append(ModeTransitionPreview(curr_items, self.solo.bpm, curr_mode, next_mode, end))
+                if curr_mode == "melody" and not did_solo and solo_times is not None: # append a solo part
+                    print("in melody")
+                    start_solo, end_solo = solo_times
+                    self.solo_transition = ModeTransitionPreview(rails, self.solo.bpm, "melody", "solo", target_time=end_solo, start_time=start_solo)
+                    self.solo.set_notes(self.solo_transition.start_item, self.solo_transition.target_item)
+                    self.solo.timed_preview = True
+                    did_solo = True
+        else:
+            self.mode_transitions.append(ModeTransitionPreview(platforms, self.solo.bpm, "melody", "rhythm", 0))
+
         self.mode_transition = self.mode_transitions[0]
 
         self.scene = InstructionGroup()
@@ -713,7 +720,7 @@ class GameDisplay(InstructionGroup):
     def set_mode(self, mode):
         self.mode = mode
         self.landing_zoom = False
-        self.solo.enabled = mode == "melody"
+        self.solo.enabled = mode == "melody" and self.file_enabled
         self.solo.set_input()
         self.solo.noteoff()
         self.update_scene()
@@ -1108,7 +1115,9 @@ class Globals:
 
     def __init__(self, filepath, mode, audio, start):
         self.score = 0
-        self.selected_level = 0
+        self.selected_level = None
+        self.uploaded = False
+        self.filepath = filepath
         self.difficulty = 1
         self.song = SongData(filepath)
 
@@ -1121,7 +1130,7 @@ class Globals:
         # holy hardcode
         level = next((level for level in LEVELS
                       if level["midi"].resolve() == self.song.filepath.resolve()), None)
-        if level is not None:
+        if not self.uploaded:
             self.selected_level = LEVELS.index(level)
             self.level_title = level["title"]
             self.artist = level["artist"]
@@ -1130,18 +1139,24 @@ class Globals:
             self.level_title = self.song.filepath.stem.replace("_", " ")
             self.artist = "MIDI level"
 
-        rhythm_track = level["rhythm"] if level is not None else "bass"
-        melody_track = level["melody"] if level is not None else "bass"
+        rhythm_track = level["rhythm"] if not self.uploaded else "bass"
+        melody_track = level["melody"] if not self.uploaded else "bass"
         self.annotated_song = SongAnnotatedData(filepath, self.difficulty, rhythm_track, melody_track)
 
     def load_level(self):
-        level = LEVELS[self.selected_level]
-        if not level["ready"]:
-            return False
-        song = SongData(level["midi"])
-        annotated_song = SongAnnotatedData(level["midi"], difficulty=self.difficulty, rhythm_track = level["rhythm"], melody_track = level["melody"])
-        self.song, self.annotated_song = song, annotated_song
-        self.level_title, self.artist = level["title"], level["artist"]
+        if not self.uploaded:
+            level = LEVELS[self.selected_level]
+            if not level["ready"]:
+                return False
+            self.song = SongData(level["midi"])
+            self.annotated_song = SongAnnotatedData(level["midi"], difficulty=self.difficulty, rhythm_track = level["rhythm"], melody_track = level["melody"])
+            self.level_title, self.artist = level["title"], level["artist"]
+
+        else:
+            self.song = SongData(self.filepath)
+            self.annotated_song = SongAnnotatedData(self.filepath, difficulty=self.difficulty, rhythm_track = "drums", melody_track = "drums")
+            self.level_title, self.artist = "", ""
+
         self.score = 0
         # hardcoded to start with rhythm but will change later to use annotation
         self.preview_mode = "rhythm"
@@ -1219,8 +1234,15 @@ class HomeScreen(MenuScreen):
             text="Help", font_name=BODY_FONT, bold=True, background_normal="", background_down="",
             background_color=(1, 1, 1, 1), color=(0, 0, 0, 1), size_hint=(None, None),
         )
+        upload_text = "Upload your own MIDI file!"
+        self.upload_button = Button(
+            text=upload_text, font_name=BODY_FONT, bold=True, background_normal="", background_down="",
+            background_color=(1, 1, 1, 1), color=(0, 0, 0, 1), size_hint=(None, None),
+        )
         self.help_button.bind(on_release=lambda button: self.switch_to("help"))
+        self.upload_button.bind(on_release=lambda button: self.switch_to("upload"))
         self.add_widget(self.help_button)
+        self.add_widget(self.upload_button)
         self.on_resize(Window.size)
 
     def on_resize(self, win_size):
@@ -1231,6 +1253,22 @@ class HomeScreen(MenuScreen):
             margin = min(metrics.dp(20), h * 0.035) * MENU_SCALE
             self.help_button.pos = (w - self.help_button.width - margin, margin)
             self.help_button.font_size = min(metrics.sp(16) * MENU_SCALE, self.help_button.height * 0.45)
+
+
+        if hasattr(self, "upload_button"):
+            width = min(w * 0.5, metrics.dp(700)) * MENU_SCALE
+            self.menu_width = width
+            left = (w - width) / 2
+            button_height = min(metrics.dp(120), h * 0.1) * MENU_SCALE
+            gap = min(metrics.dp(12), h * 0.02) * MENU_SCALE
+            self.upload_button.size = (width, button_height)
+    
+            self.menu_gap = gap
+            self.options_height = 3 * button_height + 2 * gap
+            self.footer_height = button_height * 0.85
+            content_height = self.options_height + gap / 2 + button_height
+            self.options_bottom = self.footer_height - 2 * gap
+            self.upload_button.pos = (left, self.options_bottom)
 
     def select_song(self, index):
         Screen.globals.selected_level = index
@@ -1288,6 +1326,82 @@ class HelpScreen(MenuScreen):
         if keycode[1] == "escape":
             self.switch_to("home")
 
+class MIDIUploadScreen(MenuScreen):
+    def __init__(self, **kwargs):
+        super().__init__("Play to any song!", (), None, **kwargs)
+        self.instructions = Label(
+            # u can do inline bold !!!
+            text=(
+                "Upload a MIDI file below"
+            ),
+            font_name=BODY_FONT, color=TEXT_COLOR, markup=True,
+            halign="center", valign="middle", size_hint=(None, None),
+        )
+        self.add_widget(self.instructions)
+        self.upload_button = Button(
+            text="Upload", font_name=BODY_FONT, background_normal="", background_down="",
+            background_color=(1, 1, 1, 1), color=(0, 0, 0, 1), size_hint=(None, None),
+        )
+        self.back_button = Button(
+            text="Back", font_name=BODY_FONT, background_normal="", background_down="",
+            background_color=(1, 1, 1, 1), color=(0, 0, 0, 1), size_hint=(None, None),
+        )
+        self.back_button.bind(on_release=lambda button: self.switch_to("home"))
+        self.upload_button.bind(on_release=lambda button: self.upload_file())
+
+        self.add_widget(self.back_button)
+        self.add_widget(self.upload_button)
+
+        self.file_chooser = FileChooserListView(
+            filters=["*.mid", "*.midi"],
+            multiselect=False,
+            size_hint=(None, None),
+            size=(500, 300),
+        )
+
+        self.add_widget(self.file_chooser)
+        self.on_resize(Window.size)
+
+    def upload_file(self):
+        selection = self.file_chooser.selection
+        if not selection:
+            self.instructions.text = "Please select a MIDI file"
+            return
+        file_path = selection[0]
+
+        if Path(file_path).suffix.lower() not in (".mid", ".midi"):
+            self.instructions.text = "Invalid MIDI file"
+            return
+        Screen.globals.filepath = file_path
+        Screen.globals.uploaded = True
+        self.switch_to("level_select")
+        
+
+    def on_resize(self, win_size):
+        super().on_resize(win_size)
+        if hasattr(self, "instructions"):
+            w, h = win_size
+            width = self.menu_width
+            self.instructions.size = (width, self.options_height)
+            self.instructions.center = (w / 2, h / 2 + h * 0.1 * MENU_SCALE)
+            self.instructions.text_size = self.instructions.size
+            self.instructions.font_size = min(metrics.sp(18) * MENU_SCALE, width / 33, h / 36 * MENU_SCALE)
+
+            self.back_button.size = (min(metrics.dp(90), w * 0.4) * MENU_SCALE, min(metrics.dp(36), h * 0.07) * MENU_SCALE)
+            self.back_button.center = (w / 8, 7 * h / 8)
+            self.back_button.font_size = min(metrics.sp(16) * MENU_SCALE, self.back_button.height * 0.45)
+
+            self.upload_button.size = (w * 0.8 * MENU_SCALE, h * 0.1 * MENU_SCALE)
+            self.upload_button.center = (w / 2, h / 2)
+            self.upload_button.font_size = min(metrics.sp(16) * MENU_SCALE, self.back_button.height * 0.45)
+
+            self.file_chooser.size = (w * 0.8, h * 0.4)
+            self.file_chooser.center = (w / 2, h / 4)
+
+    def on_key_down(self, keycode, modifiers):
+        if keycode[1] == "escape":
+            self.switch_to("home")
+
 
 class LevelSelectScreen(MenuScreen):
     def __init__(self, **kwargs):
@@ -1305,8 +1419,11 @@ class LevelSelectScreen(MenuScreen):
         Screen.globals.difficulty = index + 1
         for idx, button in enumerate(self.level_buttons):
             button.text = f"[b]{DIFFICULTIES[idx]}[/b]" + (" &bl;selected&br;" if idx == index else "")
-        level = LEVELS[Screen.globals.selected_level]
-        self.footer.text = f"[b]{level['title']}[/b]\nPress [b]Enter[/b] to start\n&bl;[b]Esc[/b]&br; Back to songs"
+        if not Screen.globals.uploaded:
+            level = LEVELS[Screen.globals.selected_level]
+            self.footer.text = f"[b]{level['title']}[/b]\nPress [b]Enter[/b] to start\n&bl;[b]Esc[/b]&br; Back to songs"
+        else:
+            self.footer.text = f"[b]Custom level![/b]\nPress [b]Enter[/b] to start\n&bl;[b]Esc[/b]&br; Back to songs"
 
     def on_key_down(self, keycode, modifiers):
         if self.manager is None or self.manager.cur_screen is not self:
@@ -1396,8 +1513,11 @@ class GameScreen(Screen):
         self.switch_notes = make_preview_switch(self.annotated_song.rhythm)
 
         level = LEVELS[Screen.globals.selected_level]
+        curr_shader_file = LEVELS[Screen.globals.selected_level].get("shader") if not Screen.globals.uploaded else None
+        curr_image_file = LEVELS[Screen.globals.selected_level].get("image") if not Screen.globals.uploaded else None
+
         self.display = GameDisplay(self.rails, self.platforms, self.switch_notes, self.annotated_song.filepath, self.obstacle_notes,
-                                   solo_times=level["solo"], shader_file=level.get("shader"), image_file=level.get("image"))
+                                   solo_times=level["solo"], shader_file=curr_shader_file, image_file=curr_image_file)
         if self.display.shader_background is not None and self.display.shader_background.image is not None:
             self.display.shader_background["beat_seconds"] = self.song.beat_seconds
             self.display.shader_background["beat_offset"] = self.song.drums[0][0]
@@ -1696,6 +1816,13 @@ class GameScreen(Screen):
         if self.audio_ctrl:
             self.audio_ctrl.stop()
 
+
+
+
+
+
+
+
 # lose screen
 class EndScreen(Screen):
     def __init__(self, text, **kwargs):
@@ -1710,6 +1837,7 @@ class EndScreen(Screen):
         )
         self.add_widget(self.message)
         self.on_resize(Window.size)
+        Screen.globals.uploaded = False
 
     def on_enter(self):
         self.message.text = f"{self.title}\nScore: {int(Screen.globals.score)}"
@@ -1737,6 +1865,7 @@ class MainWidget(ScreenManager):
 
         self.add_screen(self.home)
         self.add_screen(HelpScreen(name="help"))
+        self.add_screen(MIDIUploadScreen(name = "upload"))
         self.add_screen(self.level_select)
         self.add_screen(self.game)
         self.add_screen(EndScreen(f"You Win!", name="win"))

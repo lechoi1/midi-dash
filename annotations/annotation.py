@@ -21,6 +21,7 @@ MAX_SPIKES = 2
 NUM_COMBINE_OBSTACLE = 2
 MAX_PLATFORM_BEATS = 8
 THRESHOLD = 50
+PITCH_DIFF_OBST = 5
 
 
 PLATFORM_SUBDIV = 1 # rounds to nearest beat
@@ -30,6 +31,7 @@ OBSTACLE_SUBDIV = 1 # rounds to nearest beat
 # channel 0: regular stuff
 # channel 1: obstacles
 # channel 2: when switch between melody and rhythm
+FILES = {"wouldnt_it_be_nice2-F183-beach_boys.mid", "megalovania_by_fakt13.mid", "oasis-chamagne_supernova.mid"}
 class Annotation:
     def __init__(self, filepath, mode):
         self.file = Path(filepath)
@@ -84,13 +86,14 @@ class Annotation:
 
     def add_switch(self, notes):
         # add switches between melody and rhythm
-        # (start, end, pitch, velocity, channel)
-        notes.append([0, 13542, 0, 0, 2])
-        notes.append([0, 20000, 0, 0, 2])
-        notes.append([0, 30000, 0, 0, 2])
-        last_switch = 80000 if self.file.name == "megalovania_by_fakt13.mid" else 38000
-        notes.append([0, last_switch, 0, 0, 2])
-        notes.sort()
+        # (start, end, pitch, velocity, channel), only switches if not custom
+        if self.file.name in FILES:
+            notes.append([0, 13542, 0, 0, 2])
+            notes.append([0, 20000, 0, 0, 2])
+            notes.append([0, 30000, 0, 0, 2])
+            last_switch = 80000 if self.file.name == "megalovania_by_fakt13.mid" else 38000
+            notes.append([0, last_switch, 0, 0, 2])
+            notes.sort()
 
 
     def find_intervals(self, track_idx):
@@ -219,7 +222,7 @@ class Annotation:
         switch = []
         for start, end, pitch, num_occur, channel in intervals:
             if channel != 2:
-                if not res or pitch != res[-1][2] or end - res[-1][0] > self.max_platform:
+                if not res or abs(pitch - res[-1][2]) >= PITCH_DIFF_OBST or end - res[-1][0] > self.max_platform:
                     res.append([start, end, pitch, num_occur, channel])
                 else:
                     res[-1][3] += 1 # increase number of occurrences
@@ -284,6 +287,7 @@ class Annotation:
                 on_message = Message('note_on', note=pitch, velocity=new_pos, time=start - last_time, channel=new_channel)
                 new_track.append(on_message)
                 first_time = end - self.spike_length if need_spike else self.quantize(mid, self.obstacle_size)
+                end_time = end - start if (channel != 1 and not need_spike) else end - (first_time + num_spikes * self.spike_length)
                 if idx == 0 and ((channel == 1 and end_time >= (end - start) / 3) or need_spike): # only if rhythm
                     for ind in range(num_spikes):
                         time_on = self.quantize(mid, self.obstacle_size) if ind == 0 else start
@@ -294,7 +298,7 @@ class Annotation:
                         obstacle_off = Message('note_off', note=pitch, velocity=new_pos, time=self.spike_length, channel=1)
                         new_track.append(obstacle_off)
 
-                end_time = end - start if (channel != 1 and not need_spike) else end - (first_time + num_spikes * self.spike_length)
+
                 off_message = Message('note_off', note=pitch, velocity=new_pos, time= end_time, channel=new_channel)
                 new_track.append(off_message)
 
