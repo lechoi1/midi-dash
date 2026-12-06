@@ -7,8 +7,8 @@ from kivy.config import Config
 from kivy.core.window import Window
 from kivy.core.text import LabelBase
 from kivy.core.image import Image as CoreImage
-from kivy.graphics.instructions import InstructionGroup
 from kivy.uix.filechooser import FileChooserListView
+from kivy.graphics.instructions import InstructionGroup
 from kivy.graphics import Color, Line, Rectangle, Triangle, PushMatrix, PopMatrix, Rotate, Fbo, Scale
 from kivy.utils import get_color_from_hex
 from kivy.uix.button import Button
@@ -639,7 +639,7 @@ class GameDisplay(InstructionGroup):
 
         self.solo = SoloPreview(bpm=bpm, chords=chords, voice=voice, scale=scale)
         self.file_enabled = Path(filepath).name in FILES
-        self.solo.enabled =  self.file_enabled
+        self.solo.enabled = True
 
         # later need to add this to akshaya annotations for when solo starts and ends
         # eventually need like real annotations instead of my hardcode
@@ -660,10 +660,11 @@ class GameDisplay(InstructionGroup):
                     self.solo.set_notes(self.solo_transition.start_item, self.solo_transition.target_item)
                     self.solo.timed_preview = True
                     did_solo = True
+                curr_mode = next_mode
+            self.mode_transition = self.mode_transitions[0]
         else:
             self.mode_transitions.append(ModeTransitionPreview(platforms, self.solo.bpm, "melody", "rhythm", 0))
-
-        self.mode_transition = self.mode_transitions[0]
+            self.mode_transition = self.mode_transitions[0]
 
         self.scene = InstructionGroup()
         self.add(self.scene)
@@ -1430,6 +1431,7 @@ class LevelSelectScreen(MenuScreen):
         kc = keycode[1]
         if kc == "escape":
             self.switch_to("home")
+            Screen.globals.uploaded = False
         elif kc in ("enter", "numpadenter"):
             self.manager.start_level()
         elif kc in ("1", "2", "3"):
