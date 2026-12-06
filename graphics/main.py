@@ -652,10 +652,9 @@ class GameDisplay(InstructionGroup):
         if self.file_enabled:
             for start, end in switch_times:
                 curr_items = platforms if curr_mode == "melody" else rails
-                next_mode = "rhythm" if curr_mode == "melody" or not self.file_enabled  else "melody"
+                next_mode = "rhythm" if curr_mode == "melody" else "melody"
                 self.mode_transitions.append(ModeTransitionPreview(curr_items, self.solo.bpm, curr_mode, next_mode, end))
                 if curr_mode == "melody" and not did_solo and solo_times is not None: # append a solo part
-                    print("in melody")
                     start_solo, end_solo = solo_times
                     self.solo_transition = ModeTransitionPreview(rails, self.solo.bpm, "melody", "solo", target_time=end_solo, start_time=start_solo)
                     self.solo.set_notes(self.solo_transition.start_item, self.solo_transition.target_item)
@@ -720,7 +719,7 @@ class GameDisplay(InstructionGroup):
     def set_mode(self, mode):
         self.mode = mode
         self.landing_zoom = False
-        self.solo.enabled = mode == "melody" and self.file_enabled
+        self.solo.enabled = mode == "melody"
         self.solo.set_input()
         self.solo.noteoff()
         self.update_scene()
