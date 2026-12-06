@@ -17,7 +17,7 @@ MIN_DIST = 100
 MAX_PITCH_DIFF = 7
 
 MIN_SPIKES = 1
-MAX_SPIKES = 3
+MAX_SPIKES = 2
 NUM_COMBINE_OBSTACLE = 2
 MAX_PLATFORM_BEATS = 8
 THRESHOLD = 50
@@ -37,7 +37,9 @@ class Annotation:
         self.ticks_per_beat = self.old_midi.ticks_per_beat
         self.platform_size = self.ticks_per_beat / PLATFORM_SUBDIV
         self.obstacle_size = self.ticks_per_beat / OBSTACLE_SUBDIV
-        self.spike_length = self.ticks_per_beat / 4
+        tempo = 500000
+        self.spike_duration = 0.05
+        self.spike_length = self.spike_duration * 1_000_000 * self.ticks_per_beat / tempo
         self.max_platform = self.ticks_per_beat * MAX_PLATFORM_BEATS
         self.last_time = 0
 
@@ -261,30 +263,45 @@ class Annotation:
             new_track = MidiTrack()
             new_midi.tracks.append(new_track)
             last_time = 0
+            curr_idx = 1
 
-            for start, end, pitch, velocity, channel in curr_track_intevals:
+            for note_idx, (start, end, pitch, velocity, channel) in enumerate(curr_track_intevals):
+                need_spike = False
+                if idx == 0 and channel != 2:
+                    curr_pos = int(self.find_y_pos(pitch) * 10)
+                    next_idx = note_idx + 1
+                    while next_idx < len(curr_track_intevals) and curr_track_intevals[next_idx][4] == 2:
+                        next_idx += 1
+                    if next_idx < len(curr_track_intevals):
+                        if curr_pos > int(self.find_y_pos(curr_track_intevals[next_idx][2]) * 10):
+                            need_spike = True
+                    curr_idx += 1
+
                 new_pos = int(self.find_y_pos(pitch) * 10)
-                num_spikes = self.find_number_obstacles()
+                num_spikes = 1 if need_spike else self.find_number_obstacles()
                 mid = (start + end) // 2
                 new_channel = 0 if channel != 2 else 2
                 on_message = Message('note_on', note=pitch, velocity=new_pos, time=start - last_time, channel=new_channel)
                 new_track.append(on_message)
-                end_time = end - (self.quantize(mid, self.obstacle_size) + num_spikes * self.spike_length)
-                if idx == 0 and channel == 1 and end_time >= (end - start) / 3: # only if rhythm
+                first_time = end - self.spike_length if need_spike else self.quantize(mid, self.obstacle_size)
+                if idx == 0 and ((channel == 1 and end_time >= (end - start) / 3) or need_spike): # only if rhythm
                     for ind in range(num_spikes):
                         time_on = self.quantize(mid, self.obstacle_size) if ind == 0 else start
+                        if need_spike:
+                            time_on = end - self.spike_length
                         obstacle_on = Message('note_on', note=pitch, velocity=new_pos, time=time_on - start, channel=1)
                         new_track.append(obstacle_on)
                         obstacle_off = Message('note_off', note=pitch, velocity=new_pos, time=self.spike_length, channel=1)
                         new_track.append(obstacle_off)
 
-                end_time = end - start if channel != 1 else end - (self.quantize(mid, self.obstacle_size) + num_spikes * self.spike_length)
+                end_time = end - start if (channel != 1 and not need_spike) else end - (first_time + num_spikes * self.spike_length)
                 off_message = Message('note_off', note=pitch, velocity=new_pos, time= end_time, channel=new_channel)
                 new_track.append(off_message)
 
                 last_time = end
 
             new_track.append(MetaMessage('end_of_track', time=self.last_time - last_time))
+            
 
 
         return new_midi

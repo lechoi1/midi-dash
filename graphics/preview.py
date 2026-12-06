@@ -14,7 +14,7 @@ MODE_PREVIEW_TIME = 18.0
 # and then it can just be one to one
 def make_preview_platforms(notes, max_height):
     platforms = []
-    for start, end, pitch, velocity, channel in notes:
+    for note_idx, (start, end, pitch, velocity, channel) in enumerate(notes):
         if channel == 0:
             height = velocity / 10 * max_height
             platforms.append((start, end, height))
