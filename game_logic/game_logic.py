@@ -98,7 +98,7 @@ class GameController:
 
     def give_feedback(self, earned):
         if earned < 25:
-            self.feedback = "terrible!"
+            self.feedback = "terrible.."
         elif earned < 50:
             self.feedback = "eh"
         elif earned < 75:

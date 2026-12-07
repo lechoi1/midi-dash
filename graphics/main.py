@@ -15,6 +15,7 @@ from kivy.uix.button import Button
 from kivy.uix.label import Label
 from bisect import bisect_left
 from pathlib import Path
+from random import choice
 
 from game_logic.game_logic import GameController
 
@@ -1456,6 +1457,7 @@ class GameScreen(Screen):
         self.clock.stop()
         self.last_points = 0
         self.penalty_time = None
+        self.feedback_time = None
         self.flash_color = Color(1, 0.1, 0.1, 0)
         self.flash = Rectangle()
         self.canvas.add(self.flash_color)
@@ -1537,6 +1539,7 @@ class GameScreen(Screen):
             self.audio_ctrl.set_song(self.song, self.display.solo)
         self.last_points = self.game_logic.points
         self.penalty_time = None
+        self.feedback_time = None
         self.update_hud(0)
 
     def on_enter(self):
@@ -1654,6 +1657,8 @@ class GameScreen(Screen):
     def seek(self, now):
         self.last_points = self.game_logic.points
         self.penalty_time = None
+        self.feedback_time = None
+        self.game_logic.feedback = None
         self.flash_color.a = self.penalty_label.color[3] = 0
         self.cancel_count_in()
         self.display.environment_enabled = True
@@ -1723,7 +1728,7 @@ class GameScreen(Screen):
         self.score_label.size = (w * 0.34, header_height)
         self.score_label.pos = (w * 0.33, h - margin - header_height)
         self.score_label.font_size = min(metrics.sp(72), header_height * 0.82)
-        self.penalty_label.font_size = self.score_label.font_size * 0.7
+        self.penalty_label.font_size = self.score_label.font_size * (0.55 if self.feedback_time is not None else 0.7)
         self.penalty_label.size = (self.score_label.width, self.score_label.font_size * 0.85)
         self.penalty_label.center_x = w / 2
         self.penalty_label.top = self.score_label.y
@@ -1741,12 +1746,26 @@ class GameScreen(Screen):
         self.home_button.font_size = min(metrics.sp(16), self.home_button.height * 0.45)
 
     def update_hud(self, now, status=None):
+        if self.game_logic.feedback is not None:
+            self.penalty_label.text = self.game_logic.feedback
+            self.feedback_time = now
+            # random color options to make it a lil more colorful LOL idk if the colors r gonna confuse ppl tho
+            self.penalty_label.color = (*choice(((1, 0.75, 0.82), (0.75, 0.85, 1), (0.8, 1, 0.8), (0.88, 0.8, 1), (1, 0.9, 0.7))), 1)
+            self.game_logic.feedback = None
         if self.game_logic.points < self.last_points:
             self.penalty_time = now
+            self.feedback_time = None
+            self.penalty_label.text = "-1000"
         self.last_points = self.game_logic.points
         fade = max(0, 1 - (now - self.penalty_time) / 0.65) if self.penalty_time is not None else 0
         self.flash_color.a = 0.22 * fade
-        self.penalty_label.color = (1, 0.3, 0.3, fade)
+        if self.feedback_time is not None:
+            word_fade = max(0, 1 - (now - self.feedback_time) / 0.8)
+            self.penalty_label.color[3] = word_fade
+            self.penalty_label.font_size = self.score_label.font_size * 0.55
+        else:
+            self.penalty_label.color = (1, 0.3, 0.3, fade)
+            self.penalty_label.font_size = self.score_label.font_size * 0.7
         self.score_label.text = str(int(self.game_logic.points))
         self.info.text = f"[b]{Screen.globals.level_title}[/b]\n{DIFFICULTIES[Screen.globals.difficulty - 1]}"
         if self.clock.is_paused():
