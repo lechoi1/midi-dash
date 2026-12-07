@@ -13,7 +13,7 @@ MAX_HEIGHT = 0.3
 
 # configurable parameters
 MIN_DIST_SCALE = 50
-MIN_DIST = 100
+MIN_DIST = 800
 MAX_PITCH_DIFF = 7
 
 MIN_SPIKES = 1
