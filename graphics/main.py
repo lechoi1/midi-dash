@@ -1268,8 +1268,11 @@ class HomeScreen(MenuScreen):
             self.options_height = 3 * button_height + 2 * gap
             self.footer_height = button_height * 0.85
             content_height = self.options_height + gap / 2 + button_height
-            self.options_bottom = self.footer_height - 2 * gap
+            self.options_bottom = h * 0.125
             self.upload_button.pos = (left, self.options_bottom)
+            self.title.center_y = h * 0.92
+            for idx, button in enumerate(self.level_buttons):
+                button.center_y = h * (0.75 - idx * 0.2)
 
     def select_song(self, index):
         Screen.globals.selected_level = index
