@@ -13,7 +13,7 @@ MAX_HEIGHT = 0.3
 
 # configurable parameters
 MIN_DIST_SCALE = 50
-MIN_DIST = 800
+# MIN_DIST = 800
 MAX_PITCH_DIFF = 7
 
 MIN_SPIKES = 1
@@ -37,6 +37,7 @@ class Annotation:
         self.file = Path(filepath)
         self.old_midi = MidiFile(self.file) # converts file to MIDI
         self.ticks_per_beat = self.old_midi.ticks_per_beat
+        self.min_dist = self.ticks_per_beat * 0.8
         self.platform_size = self.ticks_per_beat / PLATFORM_SUBDIV
         self.obstacle_size = self.ticks_per_beat / OBSTACLE_SUBDIV
         tempo = 500000
@@ -166,7 +167,7 @@ class Annotation:
                 if last_pitch is not None and abs(pitch - last_pitch) >= MAX_PITCH_DIFF:
                     pitch = last_pitch + MAX_PITCH_DIFF if pitch >= last_pitch else last_pitch - MAX_PITCH_DIFF
 
-                min_dist = max(MIN_DIST_SCALE * abs(pitch - last_pitch), MIN_DIST) if last_pitch is not None else MIN_DIST
+                min_dist = max(MIN_DIST_SCALE * abs(pitch - last_pitch), self.min_dist) if last_pitch is not None else self.min_dist
 
                 if not res or start >= res[-1][1] + min_dist:
                     new_end = min(self.last_time, max(end, start + self.find_length()))
