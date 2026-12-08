@@ -288,7 +288,7 @@ class Annotation:
                 new_track.append(on_message)
                 first_time = end - self.spike_length if need_spike else self.quantize(mid, self.obstacle_size)
                 end_time = end - start if (channel != 1 and not need_spike) else end - (first_time + num_spikes * self.spike_length)
-                if idx == 0 and ((channel == 1 and end_time >= (end - start) / 3) or need_spike): # only if rhythm
+                if idx == 0 and ((channel == 1 and end_time >= (end - start) / 3) or (need_spike and end_time >= 2 * self.spike_length)): # only if rhythm
                     for ind in range(num_spikes):
                         time_on = self.quantize(mid, self.obstacle_size) if ind == 0 else start
                         if need_spike:
