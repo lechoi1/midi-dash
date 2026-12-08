@@ -145,7 +145,7 @@ class Annotation:
         return random.randint(self.min_length_in_ticks[self.mode], self.max_length_in_ticks[self.mode])
 
     def quantize(self, time, size):
-        return int(round(time / size) * size)
+        return round(time / size) * size
 
     def add_platform(self, res, start, end, pitch, gap):
         while end - start > self.max_platform:
@@ -239,7 +239,7 @@ class Annotation:
         for interval in intervals:
             # repeated notes, or a platform that is >= max length
             long_platform = interval[1] - interval[0] >= self.max_platform
-            if (interval[3] >= NUM_COMBINE_OBSTACLE or long_platform) and interval[4] != 2:
+            if (interval[3] >= NUM_COMBINE_OBSTACLE and long_platform) and interval[4] != 2:
                 interval[4] = 1 # register as obstacle
         return intervals
 
