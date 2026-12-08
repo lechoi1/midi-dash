@@ -182,7 +182,7 @@ class SoloPreview:
 
         self.rhythms = (0.5, 0.5, 1.0, 1.0, 1.5)
 
-        self.scale = (0, 2, 4, 5, 7, 9, 10)
+        self.scale = scale if scale is not None else (0, 2, 4, 5, 7, 9, 10)
         self.channel = 3
         self.voice = voice
 
