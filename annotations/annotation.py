@@ -44,6 +44,7 @@ class Annotation:
         self.spike_duration = 0.05
         self.spike_length = self.spike_duration * 1_000_000 * self.ticks_per_beat / tempo
         self.max_platform = self.ticks_per_beat * MAX_PLATFORM_BEATS
+        self.long_enough = self.ticks_per_beat * 2
         self.last_time = 0
 
         self.mode = mode
@@ -238,7 +239,7 @@ class Annotation:
         intervals = self.combine_obstacles_rhythm(track_idx)
         for interval in intervals:
             # repeated notes, or a platform that is >= max length
-            long_platform = interval[1] - interval[0] >= self.max_platform
+            long_platform = interval[1] - interval[0] >= self.long_enough
             if (interval[3] >= NUM_COMBINE_OBSTACLE and long_platform) and interval[4] != 2:
                 interval[4] = 1 # register as obstacle
         return intervals
