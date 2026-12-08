@@ -204,7 +204,6 @@ class Annotation:
                     elif res:
                         old_end = max(start, res[-1][1])
                         res[-1][1] = old_end
-                        res.append([start, end, pitch, 1, 0])
                     else:
                         res.append([start, end, pitch, 1, 0])
 

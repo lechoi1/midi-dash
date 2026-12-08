@@ -579,7 +579,7 @@ class SectionDisplay(InstructionGroup):
 # can also set things like position etc, set player height is useful for jump
 # as well as changing the duration of the spin in on_jump
 class GameDisplay(InstructionGroup):
-    def __init__(self, rails, platforms, switch_times, filepath, obstacle_notes=(), solo_times=None, shader_file=None, image_file=None):
+    def __init__(self, rails, platforms, switch_times, filepath, obstacle_notes=(), solo_times=None, shader_file=None, image_file=None, mode = "rhythm"):
         super().__init__()
         self.filepath = filepath
         self.zoom = Scale(1, 1, 1)
@@ -665,7 +665,8 @@ class GameDisplay(InstructionGroup):
                 curr_mode = next_mode
             self.mode_transition = self.mode_transitions[0]
         else:
-            self.mode_transitions.append(ModeTransitionPreview(platforms, self.solo.bpm, "melody", "rhythm", 0))
+            other_mode = "rhythm" if mode == "melody" else "melody"
+            self.mode_transitions.append(ModeTransitionPreview(platforms, self.solo.bpm, other_mode, mode, 0))
             self.mode_transition = self.mode_transitions[0]
 
         self.scene = InstructionGroup()
@@ -1119,6 +1120,7 @@ class Globals:
         self.score = 0
         self.selected_level = None
         self.uploaded = False
+        self.mode = None
         self.filepath = filepath
         self.difficulty = 1
         self.song = SongData(filepath)
@@ -1388,8 +1390,8 @@ class MIDIUploadScreen(MenuScreen):
             return
         Screen.globals.filepath = file_path
         Screen.globals.uploaded = True
-        self.switch_to("level_select")
-
+        self.switch_to("mode_select")
+        
 
     def on_resize(self, win_size):
         super().on_resize(win_size)
@@ -1411,6 +1413,72 @@ class MIDIUploadScreen(MenuScreen):
 
             self.file_chooser.size = (w * 0.8, h * 0.4)
             self.file_chooser.center = (w / 2, h / 4)
+
+    def on_key_down(self, keycode, modifiers):
+        if keycode[1] == "escape":
+            self.switch_to("home")
+
+class MIDIModeSelect(MenuScreen):
+    def __init__(self, **kwargs):
+        super().__init__("Play to any song!", (), None, **kwargs)
+        self.instructions = Label(
+            # u can do inline bold !!!
+            text=(
+                "Choose which mode below"
+            ),
+            font_name=BODY_FONT, color=TEXT_COLOR, markup=True,
+            halign="center", valign="middle", size_hint=(None, None),
+        )
+        self.add_widget(self.instructions)
+        self.rhythm_button = Button(
+            text="Rhythm", font_name=BODY_FONT, background_normal="", background_down="",
+            background_color=(1, 1, 1, 1), color=(0, 0, 0, 1), size_hint=(None, None),
+        )
+        self.melody_button = Button(
+            text="Melody", font_name=BODY_FONT, background_normal="", background_down="",
+            background_color=(1, 1, 1, 1), color=(0, 0, 0, 1), size_hint=(None, None),
+        )
+        self.back_button = Button(
+            text="Back", font_name=BODY_FONT, background_normal="", background_down="",
+            background_color=(1, 1, 1, 1), color=(0, 0, 0, 1), size_hint=(None, None),
+        )
+        self.back_button.bind(on_release=lambda button: self.switch_to("home"))
+        self.rhythm_button.bind(on_release=lambda button: self.go_to_level("rhythm"))
+        self.melody_button.bind(on_release=lambda button: self.go_to_level("melody"))
+
+        self.add_widget(self.back_button)
+        self.add_widget(self.rhythm_button)
+        self.add_widget(self.melody_button)
+        self.on_resize(Window.size)
+
+    def go_to_level(self, mode):
+        Screen.globals.mode = mode
+        self.switch_to("level_select")
+        
+
+    def on_resize(self, win_size):
+        super().on_resize(win_size)
+        if hasattr(self, "instructions"):
+            w, h = win_size
+            width = self.menu_width
+            self.instructions.size = (width, self.options_height)
+            self.instructions.center = (w / 2, h / 2 + h * 0.1 * MENU_SCALE)
+            self.instructions.text_size = self.instructions.size
+            self.instructions.font_size = min(metrics.sp(18) * MENU_SCALE, width / 33, h / 36 * MENU_SCALE)
+
+            self.back_button.size = (min(metrics.dp(90), w * 0.4) * MENU_SCALE, min(metrics.dp(36), h * 0.07) * MENU_SCALE)
+            self.back_button.center = (w / 8, 7 * h / 8)
+            self.back_button.font_size = min(metrics.sp(16) * MENU_SCALE, self.back_button.height * 0.45)
+
+            self.rhythm_button.size = (w * 0.8 * MENU_SCALE, h * 0.1 * MENU_SCALE)
+            self.rhythm_button.center = (w / 2, h / 2)
+            self.rhythm_button.font_size = min(metrics.sp(16) * MENU_SCALE, self.back_button.height * 0.45)
+
+
+            self.melody_button.size = (w * 0.8 * MENU_SCALE, h * 0.1 * MENU_SCALE)
+            self.melody_button.center = (w / 2, 3 * h / 8)
+            self.melody_button.font_size = min(metrics.sp(16) * MENU_SCALE, self.back_button.height * 0.45)
+
 
     def on_key_down(self, keycode, modifiers):
         if keycode[1] == "escape":
@@ -1519,6 +1587,7 @@ class GameScreen(Screen):
             self.canvas.remove(self.display)
         self.song = Screen.globals.song
         self.annotated_song = Screen.globals.annotated_song
+        self.mode = Screen.globals.mode
         self.pitches = [n for n in self.annotated_song.melody if n[4] == 0]
 
         # converts stuff to these
@@ -1533,7 +1602,7 @@ class GameScreen(Screen):
         curr_image_file = LEVELS[Screen.globals.selected_level].get("image") if not Screen.globals.uploaded else None
 
         self.display = GameDisplay(self.rails, self.platforms, self.switch_notes, self.annotated_song.filepath, self.obstacle_notes,
-                                   solo_times=level["solo"], shader_file=curr_shader_file, image_file=curr_image_file)
+                                   solo_times=level["solo"], shader_file=curr_shader_file, image_file=curr_image_file, mode = self.mode)
         if self.display.shader_background is not None and self.display.shader_background.image is not None:
             self.display.shader_background["beat_seconds"] = self.song.beat_seconds
             self.display.shader_background["beat_offset"] = self.song.drums[0][0]
@@ -1900,6 +1969,7 @@ class MainWidget(ScreenManager):
         self.add_screen(self.home)
         self.add_screen(HelpScreen(name="help"))
         self.add_screen(MIDIUploadScreen(name = "upload"))
+        self.add_screen(MIDIModeSelect(name = "mode_select"))
         self.add_screen(self.level_select)
         self.add_screen(self.game)
         self.add_screen(EndScreen(f"You Win!", name="win"))

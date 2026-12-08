@@ -22,7 +22,7 @@ def make_preview_platforms(notes, max_height):
 
 def make_preview_rails(notes):
     rails = []
-    for start, end, pitch, velocity, channel in notes:
+    for note_idx, (start, end, pitch, velocity, channel) in enumerate(notes):
         if channel == 0:
             rails.append((start, end, pitch))
 
