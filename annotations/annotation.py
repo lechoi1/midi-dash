@@ -47,8 +47,8 @@ class Annotation:
         self.last_time = 0
 
         self.mode = mode
-        self.min_length_in_ticks = {1: 200, 2: 150, 3:100}
-        self.max_length_in_ticks = {1: 400, 2: 350, 3: 200}
+        self.min_length_in_ticks = {1: 300, 2: 250, 3:200}
+        self.max_length_in_ticks = {1: 450, 2: 400, 3: 350}
         self.thresholds = {1: 50, 2: 25, 3: 10}
         self.min_pitch, self.max_pitch = MIN_PITCH, MAX_PITCH
 
