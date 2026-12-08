@@ -4,9 +4,6 @@ from imslib import linear_map
 from collections import defaultdict
 import random
 
-MIN_PITCH = 36
-MAX_PITCH = 55
-
 MIN_HEIGHT = 0.1
 MAX_HEIGHT = 0.3
 
@@ -51,7 +48,7 @@ class Annotation:
         self.min_length_in_ticks = {1: 300, 2: 250, 3:200}
         self.max_length_in_ticks = {1: 450, 2: 400, 3: 350}
         self.thresholds = {1: 50, 2: 25, 3: 10}
-        self.min_pitch, self.max_pitch = MIN_PITCH, MAX_PITCH
+        self.min_pitch, self.max_pitch = 0, 0
 
         for track in self.old_midi.tracks:
             curr_track_time = 0
@@ -72,7 +69,7 @@ class Annotation:
     # returns index of track name
     def find_index(self, track_name):
         for idx, track in enumerate(self.old_midi.tracks):
-            if track_name in track.name.lower():
+            if track_name in track.name.lower() or track_name in track.name.strip():
                 return idx
         for idx, track in enumerate(self.old_midi.tracks):
             if track_name == "bass" and any(
@@ -83,7 +80,7 @@ class Annotation:
                 msg.type == "note_on" and msg.channel == 9 and msg.velocity > 0 for msg in track
             ):
                 return idx
-        return None
+        return 0
 
 
     def add_switch(self, notes):
@@ -289,7 +286,7 @@ class Annotation:
                 new_track.append(on_message)
                 first_time = end - self.spike_length if need_spike else self.quantize(mid, self.obstacle_size)
                 end_time = end - start if (channel != 1 and not need_spike) else end - (first_time + num_spikes * self.spike_length)
-                if idx == 0 and ((channel == 1 and end_time >= (end - start) / 3) or (need_spike and end_time >= 2 * self.spike_length)): # only if rhythm
+                if idx == 0 and ((channel == 1 and end_time >= (end - start) / 3) or (need_spike and (end - start) >= 3 * self.spike_length)): # only if rhythm
                     for ind in range(num_spikes):
                         time_on = self.quantize(mid, self.obstacle_size) if ind == 0 else start
                         if need_spike:

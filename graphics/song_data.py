@@ -16,6 +16,9 @@ class SongData:
     def __init__(self, filepath=DEFAULT_MIDI):
         self.filepath = Path(filepath)
         midi = MidiFile(self.filepath)
+        self.track_names = [
+    track.name.strip() if track.name.strip() != "" else "Untitled Track"  for track in midi.tracks]
+
 
         self.bass_track = self.find_track(midi, "bass")
         self.drum_track = self.find_track(midi, "drums")

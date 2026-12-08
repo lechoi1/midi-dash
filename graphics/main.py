@@ -8,6 +8,8 @@ from kivy.core.window import Window
 from kivy.core.text import LabelBase
 from kivy.core.image import Image as CoreImage
 from kivy.uix.filechooser import FileChooserListView
+from kivy.uix.scrollview import ScrollView
+from kivy.uix.gridlayout import GridLayout
 from kivy.graphics.instructions import InstructionGroup
 from kivy.graphics import Color, Line, Rectangle, Triangle, PushMatrix, PopMatrix, Rotate, Fbo, Scale
 from kivy.utils import get_color_from_hex
@@ -1121,6 +1123,7 @@ class Globals:
         self.selected_level = None
         self.uploaded = False
         self.mode = None
+        self.track_name = None
         self.filepath = filepath
         self.difficulty = 1
         self.song = SongData(filepath)
@@ -1158,7 +1161,7 @@ class Globals:
 
         else:
             self.song = SongData(self.filepath)
-            self.annotated_song = SongAnnotatedData(self.filepath, difficulty=self.difficulty, rhythm_track = "drums", melody_track = "drums")
+            self.annotated_song = SongAnnotatedData(self.filepath, difficulty=self.difficulty, rhythm_track = Screen.globals.track_name, melody_track = Screen.globals.track_name)
             self.level_title, self.artist = "", ""
 
         self.score = 0
@@ -1390,6 +1393,7 @@ class MIDIUploadScreen(MenuScreen):
             return
         Screen.globals.filepath = file_path
         Screen.globals.uploaded = True
+        Screen.globals.song = SongData(file_path)
         self.switch_to("mode_select")
         
 
@@ -1413,6 +1417,83 @@ class MIDIUploadScreen(MenuScreen):
 
             self.file_chooser.size = (w * 0.8, h * 0.4)
             self.file_chooser.center = (w / 2, h / 4)
+
+    def on_key_down(self, keycode, modifiers):
+        if keycode[1] == "escape":
+            self.switch_to("home")
+
+class MIDITrackSelect(MenuScreen):
+    def __init__(self, track_names = [], **kwargs):
+        super().__init__("Play to any song!", (), None, **kwargs)
+        self.instructions = Label(
+            # u can do inline bold !!!
+            text=(
+                "Choose which track below"
+            ),
+            font_name=BODY_FONT, color=TEXT_COLOR, markup=True,
+            halign="center", valign="middle", size_hint=(None, None),
+        )
+        self.add_widget(self.instructions)
+        self.back_button = Button(
+            text="Back", font_name=BODY_FONT, background_normal="", background_down="",
+            background_color=(1, 1, 1, 1), color=(0, 0, 0, 1), size_hint=(None, None),
+        )
+        self.back_button.bind(on_release=lambda button: self.switch_to("mode_select"))
+
+        self.scroll_view = ScrollView(size_hint=(None, None))
+        self.list_layout = GridLayout(cols=1, spacing=5, size_hint_y=None)
+        self.list_layout.bind(minimum_height=self.list_layout.setter('height'))
+        self.scroll_view.add_widget(self.list_layout)
+        self.buttons = []
+
+            
+
+        self.add_widget(self.back_button)
+        self.add_widget(self.scroll_view)
+        self.on_resize(Window.size)
+
+    def on_enter(self):
+        w, h = Window.size
+        self.scroll_view.size = (w, h)
+        self.scroll_view.center = (3 * w / 4, h/8)
+        self.list_layout.clear_widgets()
+        self.scroll_view.scroll_y = 1
+        num_names = len(Screen.globals.song.track_names)
+        for track_name in Screen.globals.song.track_names:
+            curr_button = Button(
+            text= track_name, font_name=BODY_FONT, background_normal="", background_down="",
+            background_color=(1, 1, 1, 1), color=(0, 0, 0, 1), size_hint=(None, None), height=50
+        )
+            curr_button.height = h / (2 * num_names)
+            curr_button.width = w / 2
+            self.buttons.append(curr_button)
+            curr_button.bind(on_release=lambda button, t=track_name: self.go_to_level(t))
+            self.list_layout.add_widget(curr_button)
+
+    def go_to_level(self, track_name):
+        Screen.globals.track_name = track_name
+        self.switch_to("level_select")
+        
+
+    def on_resize(self, win_size):
+        super().on_resize(win_size)
+        if hasattr(self, "instructions"):
+            w, h = win_size
+            width = self.menu_width
+            self.instructions.size = (width, self.options_height)
+            self.instructions.center = (w / 2, 3 * h / 4)
+            self.instructions.text_size = self.instructions.size
+            self.instructions.font_size = min(metrics.sp(18) * MENU_SCALE, width / 33, h / 36 * MENU_SCALE)
+
+            self.back_button.size = (min(metrics.dp(90), w * 0.4) * MENU_SCALE, min(metrics.dp(36), h * 0.07) * MENU_SCALE)
+            self.back_button.center = (w / 8, 7 * h / 8)
+            self.back_button.font_size = min(metrics.sp(16) * MENU_SCALE, self.back_button.height * 0.45)
+            self.scroll_view.size = (w, h)
+            self.scroll_view.center = (3 * w / 4, h / 8)
+            for button in self.buttons:
+                button.height = h / (2 * len(self.buttons))
+                button.width = w / 2
+
 
     def on_key_down(self, keycode, modifiers):
         if keycode[1] == "escape":
@@ -1453,7 +1534,7 @@ class MIDIModeSelect(MenuScreen):
 
     def go_to_level(self, mode):
         Screen.globals.mode = mode
-        self.switch_to("level_select")
+        self.switch_to("track_select")
         
 
     def on_resize(self, win_size):
@@ -1970,6 +2051,7 @@ class MainWidget(ScreenManager):
         self.add_screen(HelpScreen(name="help"))
         self.add_screen(MIDIUploadScreen(name = "upload"))
         self.add_screen(MIDIModeSelect(name = "mode_select"))
+        self.add_screen(MIDITrackSelect(name = "track_select"))
         self.add_screen(self.level_select)
         self.add_screen(self.game)
         self.add_screen(EndScreen(f"You Win!", name="win"))
