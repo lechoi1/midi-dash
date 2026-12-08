@@ -16,6 +16,7 @@ from kivy.uix.label import Label
 from bisect import bisect_left
 from pathlib import Path
 from random import choice
+import os
 
 from game_logic.game_logic import GameController
 
@@ -1263,7 +1264,7 @@ class HomeScreen(MenuScreen):
             button_height = min(metrics.dp(120), h * 0.1) * MENU_SCALE
             gap = min(metrics.dp(12), h * 0.02) * MENU_SCALE
             self.upload_button.size = (width, button_height)
-    
+
             self.menu_gap = gap
             self.options_height = 3 * button_height + 2 * gap
             self.footer_height = button_height * 0.85
@@ -1356,11 +1357,20 @@ class MIDIUploadScreen(MenuScreen):
         self.add_widget(self.back_button)
         self.add_widget(self.upload_button)
 
+        downloads_path = os.path.join(os.path.expanduser("~"), "Downloads")
+        if not os.path.exists(downloads_path):
+            downloads_path = os.path.expanduser("~")
+
+        def files_first(files, filesys):
+            return sorted(files,key=lambda f: (filesys.is_dir(f), os.path.basename(f).lower()))
+
         self.file_chooser = FileChooserListView(
-            filters=["*.mid", "*.midi"],
+            path=downloads_path,
+            filters=["*.mid", "*.midi", "*.MID", "*.MIDI"],
             multiselect=False,
             size_hint=(None, None),
             size=(500, 300),
+            sort_func=files_first
         )
 
         self.add_widget(self.file_chooser)
@@ -1379,7 +1389,7 @@ class MIDIUploadScreen(MenuScreen):
         Screen.globals.filepath = file_path
         Screen.globals.uploaded = True
         self.switch_to("level_select")
-        
+
 
     def on_resize(self, win_size):
         super().on_resize(win_size)

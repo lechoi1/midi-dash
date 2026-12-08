@@ -186,6 +186,7 @@ class GameController:
             self.points -= 1000
             self.respawn(now)
         else:
+            self.points = 0
             self.game_over = True
 
     def respawn(self, now):
